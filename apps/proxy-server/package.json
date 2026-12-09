@@ -25,16 +25,16 @@
     "@sentry/node": "^10.38.0",
     "@voiceinvoice/shared-types": "workspace:*",
     "dotenv": "^17.2.3",
-    "fastify": "^5.7.3",
+    "fastify": "^5.12.6",
     "pino-pretty": "^11.0.0",
     "stripe": "^20.2.0",
-    "zod": "^3.22.0"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "prisma": "^5.9.0",
     "tsx": "^4.7.0",
     "typescript": "^5.3.0",
-    "vitest": "^1.2.0"
+    "vitest": "^4.1.11"
   }
 }
