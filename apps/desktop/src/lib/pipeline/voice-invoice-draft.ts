@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { matchCustomer } from '../database/match-customer';
 import type { Customer, Invoice, InvoiceItem } from '../../generated/prisma';
 
 // The extraction prompt permits nulls for missing fields. Only consume fields used in the preview.
@@ -54,31 +55,6 @@ export function parseVoiceExtraction(reply: string): VoiceExtraction {
   return extractionSchema.parse(JSON.parse(json));
 }
 
-function normalizeCustomerName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\s*(gmbh|ag|ohg|kg|e\.k\.|ug|gbr|inc\.|ltd\.?|co\.?)\s*/gi, '')
-    .trim();
-}
-
-function matchCustomer(name: string, customers: DraftCustomer[]): DraftCustomer | undefined {
-  const search = normalizeCustomerName(name);
-  let best: DraftCustomer | undefined;
-  let bestScore = 0.5;
-  for (const customer of customers) {
-    const candidate = normalizeCustomerName(customer.name);
-    if (candidate.includes(search) || search.includes(candidate)) {
-      const score =
-        Math.min(candidate.length, search.length) / Math.max(candidate.length, search.length);
-      if (score > bestScore) {
-        best = customer;
-        bestScore = score;
-      }
-    }
-  }
-  return best;
-}
-
 /**
  * Matches a local customer and calculates the line amounts and totals for the preview.
  * @param extraction - Validated invoice fields or the transcript-only fallback.
@@ -90,7 +66,7 @@ export function buildVoiceInvoiceDraft(
   customers: DraftCustomer[]
 ): VoiceInvoiceDraft {
   const name = extraction.customerName?.trim() || 'Unbekannter Kunde';
-  const match = matchCustomer(name, customers);
+  const match = matchCustomer(name, customers, 0.5);
   const customer = match ?? { id: 'c-new', name };
   const items = extraction.items.map((item, index) => {
     const quantity = item.quantity || 1;

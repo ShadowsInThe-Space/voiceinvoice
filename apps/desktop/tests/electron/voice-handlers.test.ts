@@ -15,6 +15,7 @@ vi.mock('fs/promises', () => ({
   readFile: vi.fn().mockResolvedValue(Buffer.from('test audio data')),
   unlink: vi.fn().mockResolvedValue(undefined),
   readdir: vi.fn().mockResolvedValue(['rec-abc123-xyz.webm', 'rec-def456-uvw.webm']),
+  lstat: vi.fn().mockResolvedValue({ isFile: () => true }),
   stat: vi.fn().mockResolvedValue({
     size: 1024,
     birthtime: new Date('2024-01-15T10:00:00Z'),
@@ -77,7 +78,8 @@ describe('Voice Handlers', () => {
 
       expect(fs.writeFile).toHaveBeenCalledWith(
         expect.stringMatching(/\.webm$/),
-        expect.any(Buffer)
+        expect.any(Buffer),
+        { flag: 'wx', mode: 0o600 }
       );
     });
 
@@ -88,7 +90,8 @@ describe('Voice Handlers', () => {
 
       expect(fs.writeFile).toHaveBeenCalledWith(
         expect.stringMatching(/\.ogg$/),
-        expect.any(Buffer)
+        expect.any(Buffer),
+        { flag: 'wx', mode: 0o600 }
       );
     });
 
@@ -105,16 +108,31 @@ describe('Voice Handlers', () => {
 
   describe('deleteRecording', () => {
     it('should delete recording and return true', async () => {
-      const result = await deleteRecording('/path/to/recording.webm');
+      const result = await deleteRecording('/mock/user/data/recordings/rec-abc-test.webm');
 
       expect(result).toBe(true);
-      expect(fs.unlink).toHaveBeenCalledWith('/path/to/recording.webm');
+      expect(fs.unlink).toHaveBeenCalledWith('/mock/user/data/recordings/rec-abc-test.webm');
+    });
+
+    it('rejects files outside the recording directory before filesystem access', async () => {
+      expect(await deleteRecording('/mock/user/note.txt')).toBe(false);
+      expect(await readRecording('/mock/user/note.txt')).toBeNull();
+      expect(fs.unlink).not.toHaveBeenCalled();
+      expect(fs.readFile).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-regular entries in the recording directory', async () => {
+      vi.mocked(fs.lstat).mockResolvedValueOnce({ isFile: () => false } as Awaited<
+        ReturnType<typeof fs.lstat>
+      >);
+      expect(await deleteRecording('/mock/user/data/recordings/rec-link.webm')).toBe(false);
+      expect(fs.unlink).not.toHaveBeenCalled();
     });
 
     it('should return false on deletion failure', async () => {
       vi.mocked(fs.unlink).mockRejectedValueOnce(new Error('File not found'));
 
-      const result = await deleteRecording('/path/to/nonexistent.webm');
+      const result = await deleteRecording('/mock/user/data/recordings/rec-missing.webm');
 
       expect(result).toBe(false);
     });
@@ -147,16 +165,16 @@ describe('Voice Handlers', () => {
 
   describe('readRecording', () => {
     it('should read and return recording data', async () => {
-      const data = await readRecording('/path/to/recording.webm');
+      const data = await readRecording('/mock/user/data/recordings/rec-abc-test.webm');
 
       expect(data).toBeInstanceOf(Buffer);
-      expect(fs.readFile).toHaveBeenCalledWith('/path/to/recording.webm');
+      expect(fs.readFile).toHaveBeenCalledWith('/mock/user/data/recordings/rec-abc-test.webm');
     });
 
     it('should return null on read failure', async () => {
       vi.mocked(fs.readFile).mockRejectedValueOnce(new Error('File not found'));
 
-      const data = await readRecording('/path/to/nonexistent.webm');
+      const data = await readRecording('/mock/user/data/recordings/rec-missing.webm');
 
       expect(data).toBeNull();
     });

@@ -138,7 +138,7 @@ function formatCurrency(amount: number): string {
  */
 export default function NewInvoicePage(): React.ReactElement {
   const router = useRouter();
-  const { speak } = useSpeechSynthesis();
+  const { speak } = useSpeechSynthesis({ localOnly: true });
 
   // Processing state
   const [processingState, setProcessingState] = useState<

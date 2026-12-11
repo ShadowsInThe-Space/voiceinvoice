@@ -80,10 +80,7 @@ export default async function handler(
   }
 
   // Get API key - env only, no hardcoded fallback
-  const apiKey = process.env.GEMINI_API_KEY
-    || process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
-
-  console.log('[TTS API] Using API Key (first 10 chars):', apiKey?.substring(0, 10));
+  const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
 
   if (!apiKey) {
     console.error('[TTS API] No API Key found in env vars');
@@ -96,11 +93,12 @@ export default async function handler(
     const selectedVoiceName = voiceName || getDefaultVoiceName(languageCode);
 
     // Use REST API directly with API key (more reliable than ADC)
-    const cloudTtsUrl = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${apiKey}`;
+    const cloudTtsUrl = 'https://texttospeech.googleapis.com/v1/text:synthesize';
 
     const response = await fetch(cloudTtsUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      redirect: 'error',
       body: JSON.stringify({
         input: { text },
         voice: {
@@ -118,9 +116,7 @@ export default async function handler(
     });
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      console.error('[TTS API] Cloud TTS failed:', errorData);
-      throw new Error(errorData.error?.message || `TTS API error ${response.status}`);
+      throw new Error('Text-to-Speech conversion failed');
     }
 
     const data = await response.json();
@@ -133,13 +129,8 @@ export default async function handler(
       audioContent: data.audioContent,
       mimeType: 'audio/wav',
     });
-  } catch (error) {
-    console.error('[TTS API] Error:', error);
-
-    const errorMessage =
-      error instanceof Error ? error.message : 'Text-to-Speech conversion failed';
-
-    res.status(500).json({ message: errorMessage });
+  } catch {
+    res.status(500).json({ message: 'Text-to-Speech conversion failed' });
   }
 }
 

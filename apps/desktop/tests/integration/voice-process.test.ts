@@ -1,239 +1,264 @@
 // @vitest-environment node
-import { mkdtemp, rm, writeFile, access } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import processVoice from '../../src/pages/api/voice/process';
 
-const { parse, transcribe, getModel, generate, findCustomers } = vi.hoisted(() => ({
-  parse: vi.fn(),
-  transcribe: vi.fn(),
-  getModel: vi.fn(),
-  generate: vi.fn(),
-  findCustomers: vi.fn(),
+const { chirp, token, customers } = vi.hoisted(() => ({
+  chirp: vi.fn(),
+  token: vi.fn(),
+  customers: vi.fn(),
 }));
-
-vi.mock('formidable', () => ({ default: vi.fn(() => ({ parse })) }));
-vi.mock('@voiceinvoice/privacy-engine', () => ({
-  GoogleChirpClient: vi.fn(() => ({ transcribeWithRedaction: transcribe })),
+vi.mock('@voiceinvoice/privacy-engine', async (original) => ({
+  ...(await original<typeof import('@voiceinvoice/privacy-engine')>()),
+  GoogleChirpClient: vi.fn(() => ({ transcribeWithRedaction: chirp })),
 }));
-vi.mock('@google/generative-ai', () => ({
-  GoogleGenerativeAI: vi.fn(() => ({ getGenerativeModel: getModel })),
-}));
+vi.mock('google-auth-library', () => ({ GoogleAuth: vi.fn(() => ({ getAccessToken: token })) }));
 vi.mock('@/generated/prisma', () => ({
-  PrismaClient: vi.fn(() => ({ customer: { findMany: findCustomers } })),
+  PrismaClient: vi.fn(() => ({ customer: { findMany: customers } })),
 }));
 
-const audio = Buffer.from('synthetic audio fixture');
+const base = 'https://neobox.example.invalid/v1';
 const transcript =
-  'Rechnung an Musterfalter, zwei Stunden Beratung zu je 80 Euro und drei Testdrucke zu je fünf Euro.';
-const customer = { id: 'test-customer', name: 'Musterfalter GmbH' };
+  'Rechnung an Musterfalter GmbH, Kontakt demo@example.invalid. Zwei Stunden Beratung zu je achtzig Euro und drei Testdrucke zu fünf Euro.';
+const customer = { id: 'demo-1', name: 'Musterfalter GmbH' };
 const extraction = {
-  customerName: ' Musterfalter ',
-  invoiceNumber: 'DEMO-17',
+  customerName: customer.name,
+  invoiceNumber: 'TEST-17',
+  confidence: 0.88,
   items: [
     { description: 'Beratung', quantity: 2, unitPrice: 80, category: 'Service' },
     { description: 'Testdruck', quantity: 3, unitPrice: 5 },
   ],
-  confidence: 0.88,
 };
+const remote = vi.fn<Parameters<typeof fetch>, ReturnType<typeof fetch>>();
+const reply = (data: unknown): Response => Response.json(data);
+const completion = (data: unknown): Response =>
+  reply({ choices: [{ message: { content: JSON.stringify(data) } }] });
 
-function modelReply(text: string): { response: { text: () => string } } {
-  return { response: { text: (): string => text } };
+function recording(): FormData {
+  const form = new FormData();
+  form.set('audio', new Blob(['synthetic audio fixture'], { type: 'audio/webm' }), 'demo.webm');
+  return form;
 }
 
-async function submitRecording(): Promise<{ status: number; body: unknown }> {
-  const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
-  await processVoice({ method: 'POST' } as NextApiRequest, res as unknown as NextApiResponse);
+// Serialize the browser FormData and feed the real multipart parser a Node request stream.
+async function submit(form = recording(), headers: Record<string, string> = {}) {
+  const payload = new Response(form);
+  const bytes = Buffer.from(await payload.arrayBuffer());
+  const req = Object.assign(Readable.from([bytes]), {
+    method: 'POST',
+    headers: {
+      host: 'localhost:3002',
+      'content-type': payload.headers.get('content-type'),
+      'content-length': String(bytes.length),
+      ...headers,
+    },
+  });
+  const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn() };
+  await processVoice(req as unknown as NextApiRequest, res as unknown as NextApiResponse);
   return { status: res.status.mock.lastCall?.[0], body: res.json.mock.lastCall?.[0] };
 }
 
-describe('POST /api/voice/process', () => {
-  let directory: string;
-  let audioPath: string;
-
-  beforeEach(async () => {
+describe('multipart voice invoice', () => {
+  beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'synthetic-project');
-    vi.stubEnv('GEMINI_API_KEY', 'synthetic-key');
-    directory = await mkdtemp(join(tmpdir(), 'voice-process-'));
-    audioPath = join(directory, 'audio.webm');
-    await writeFile(audioPath, audio);
-    parse.mockResolvedValue([
-      {},
-      { audio: [{ filepath: audioPath, mimetype: 'audio/webm', size: audio.length }] },
-    ]);
-    transcribe.mockResolvedValue({
-      text: transcript,
-      redactions: [{ original: 'fixture@example.invalid' }],
-    });
-    findCustomers.mockResolvedValue([customer, { id: 'other', name: 'Kartonplanet KG' }]);
-    getModel.mockReturnValue({ generateContent: generate });
-    generate.mockResolvedValue(modelReply(JSON.stringify(extraction)));
+    remote.mockReset();
+    vi.stubGlobal('fetch', remote);
+    vi.stubEnv('VOICE_STT_PROVIDER', 'neobox');
+    vi.stubEnv('NEOBOX_BASE_URL', base);
+    vi.stubEnv('NEOBOX_STT_BASE_URL', '');
+    vi.stubEnv('NEOBOX_STT_MODEL', 'fixture-whisper');
+    vi.stubEnv('NEOBOX_TEXT_MODEL', 'fixture-llama');
+    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'fixture-project');
+    vi.stubEnv('VOICE_VERTEX_GEMINI_MODEL', 'gemini-test');
+    customers.mockResolvedValue([customer, { id: 'demo-2', name: 'Kartonplanet KG' }]);
+    token.mockResolvedValue('fixture-token');
+    chirp.mockResolvedValue({ text: transcript });
   });
-
-  afterEach(async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-    vi.restoreAllMocks();
-    await rm(directory, { recursive: true, force: true });
   });
 
-  it('uses the redacted transcript and local customer match to price the preview', async () => {
-    const res = await submitRecording();
-    expect(transcribe).toHaveBeenCalledWith(audio, 'de-DE', {
+  it('sends one audio file to the selected STT, redacts the local prompt and returns a priced draft', async () => {
+    remote
+      .mockResolvedValueOnce(reply({ text: transcript }))
+      .mockResolvedValueOnce(completion(extraction));
+    const result = await submit();
+    expect(result.status).toBe(200);
+    expect(result.body.invoice).toMatchObject({
+      customer,
+      customerId: customer.id,
+      isExistingCustomer: true,
+      status: 'DRAFT',
+      number: 'TEST-17',
+      items: [
+        { total: 160, category: 'Service' },
+        { total: 15, category: null },
+      ],
+      subtotal: 175,
+      taxRate: 19,
+      taxAmount: 33.25,
+      total: 208.25,
+    });
+    const [[speech, speechInit], [chat, chatInit]] = remote.mock.calls;
+    expect(String(speech)).toBe(base + '/audio/transcriptions');
+    const form = speechInit?.body as FormData;
+    expect(await (form.get('file') as Blob).text()).toBe('synthetic audio fixture');
+    expect(form.get('model')).toBe('fixture-whisper');
+    expect(form.get('language')).toBe('de');
+    expect(String(chat)).toBe(base + '/chat/completions');
+    expect(chatInit?.redirect).toBe('error');
+    expect(String(chatInit?.body)).not.toContain('demo@example.invalid');
+    expect(String(chatInit?.body)).not.toContain('Kartonplanet');
+    expect(result.body.transcription).not.toContain('demo@example.invalid');
+    expect(chirp).not.toHaveBeenCalled();
+    expect(token).not.toHaveBeenCalled();
+  });
+
+  it('uses Chirp only when selected and keeps zero tax and confidence', async () => {
+    vi.stubEnv('VOICE_STT_PROVIDER', 'chirp');
+    remote.mockResolvedValueOnce(completion({ ...extraction, taxRate: 0, confidence: 0 }));
+    const { body } = await submit();
+    expect(chirp).toHaveBeenCalledWith(Buffer.from('synthetic audio fixture'), 'de-DE', {
       redactEmails: true,
       redactPhoneNumbers: true,
     });
-    expect(generate).toHaveBeenCalledTimes(1);
-    const [prompt] = generate.mock.calls[0];
-    expect(prompt).toContain(transcript);
-    expect(prompt).not.toContain('fixture@example.invalid');
-    expect(prompt).not.toContain('Kartonplanet');
-    expect(findCustomers).toHaveBeenCalledWith({
-      where: { deletedAt: null },
-      select: { id: true, name: true },
+    expect(remote).toHaveBeenCalledTimes(1);
+    expect(body).toMatchObject({
+      confidence: 0,
+      invoice: { taxRate: 0, taxAmount: 0, total: 175 },
     });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      success: true,
-      transcription: transcript,
-      confidence: 0.88,
-      invoice: {
-        id: expect.stringMatching(/^inv-\d+$/),
-        createdAt: expect.any(String),
-        number: 'DEMO-17',
-        customerId: customer.id,
-        customer,
-        isExistingCustomer: true,
-        status: 'DRAFT',
-        items: [
-          {
-            id: 'item-1',
-            description: 'Beratung',
-            quantity: 2,
-            unitPrice: 80,
-            category: 'Service',
-            total: 160,
-          },
-          {
-            id: 'item-2',
-            description: 'Testdruck',
-            quantity: 3,
-            unitPrice: 5,
-            category: null,
-            total: 15,
-          },
-        ],
-        subtotal: 175,
-        taxRate: 19,
-        taxAmount: 33.25,
-        total: 208.25,
-      },
-    });
-    await expect(access(audioPath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('keeps an explicit zero tax rate and confidence', async () => {
-    generate.mockResolvedValue(
-      modelReply(JSON.stringify({ ...extraction, taxRate: 0, confidence: 0 }))
-    );
-    const res = await submitRecording();
-    expect(res.body).toEqual(
-      expect.objectContaining({
-        confidence: 0,
-        invoice: expect.objectContaining({ taxRate: 0, taxAmount: 0, total: 175 }),
-      })
-    );
-  });
+  it.each(['empty', 'unavailable'])(
+    'stops on %s local STT without sending audio to Google',
+    async (failure) => {
+      remote.mockResolvedValueOnce(
+        failure === 'empty' ? reply({ text: ' ' }) : new Response(null, { status: 503 })
+      );
+      const result = await submit();
+      expect(result.status).toBe(failure === 'empty' ? 400 : 500);
+      expect(remote).toHaveBeenCalledTimes(1);
+      expect(chirp).not.toHaveBeenCalled();
+      expect(token).not.toHaveBeenCalled();
+      expect(customers).not.toHaveBeenCalled();
+    }
+  );
 
-  it('retries invalid JSON with Flash and accepts a fenced reply when the customer lookup fails', async () => {
-    generate
-      .mockResolvedValueOnce(modelReply('Kein JSON'))
-      .mockResolvedValueOnce(modelReply('```json\n' + JSON.stringify(extraction) + '\n```'));
-    findCustomers.mockRejectedValue(new Error('synthetic lookup failure'));
-    const res = await submitRecording();
-    expect(getModel.mock.calls).toEqual([
-      [{ model: 'gemini-3-pro-preview' }],
-      [{ model: 'gemini-2.5-flash' }],
-    ]);
-    expect(generate.mock.calls[0]).toEqual(generate.mock.calls[1]);
-    expect(res.body).toEqual(
-      expect.objectContaining({
-        invoice: expect.objectContaining({
-          customer: { id: 'c-new', name: 'Musterfalter' },
-          isExistingCustomer: false,
-          total: 208.25,
-        }),
-      })
+  it('retries unusable local extraction with masked text only at the Frankfurt Vertex endpoint', async () => {
+    remote
+      .mockResolvedValueOnce(reply({ text: transcript }))
+      .mockResolvedValueOnce(completion(null))
+      .mockResolvedValueOnce(
+        reply({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify({ ...extraction, customerName: '[CUSTOMER_1]' }) }],
+              },
+            },
+          ],
+        })
+      );
+    const result = await submit();
+    expect(result.body.invoice.customer).toEqual(customer);
+    const [url, init] = remote.mock.calls[2];
+    expect(String(url)).toBe(
+      'https://europe-west3-aiplatform.googleapis.com/v1/projects/fixture-project/locations/europe-west3/publishers/google/models/gemini-test:generateContent'
     );
+    const prompt = JSON.parse(String(init?.body)).contents[0].parts[0].text;
+    expect(prompt).toContain('[CUSTOMER_1]');
+    for (const value of [
+      'demo@example.invalid',
+      customer.name,
+      'Kartonplanet',
+      'synthetic audio fixture',
+    ])
+      expect(prompt).not.toContain(value);
+    expect(init?.redirect).toBe('error');
   });
 
   it.each([
-    'Kein JSON',
+    'not JSON',
     'null',
     '{"items":[]}',
     '{"items":[{}]}',
     '{"items":"Beratung"}',
     '{"items":[{"unitPrice":"achtzig"}]}',
-  ])('returns the editable transcript-only draft for unusable model output %s', async (reply) => {
-    generate.mockResolvedValue(modelReply(reply));
-    const res = await submitRecording();
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(
-      expect.objectContaining({
-        success: true,
-        transcription: transcript,
-        invoice: expect.objectContaining({
-          customer: { id: 'c-new', name: 'Unbekannt' },
-          status: 'DRAFT',
+  ])(
+    'returns the transcript-only draft when both extraction attempts are unusable (%s)',
+    async (text) => {
+      remote
+        .mockResolvedValueOnce(reply({ text: transcript }))
+        .mockResolvedValueOnce(reply({ choices: [{ message: { content: text } }] }))
+        .mockResolvedValueOnce(reply({ candidates: [] }));
+      const result = await submit();
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({
+        confidence: 0,
+        invoice: {
+          customer: { name: 'Unbekannt' },
           total: 0,
-          items: [
-            {
-              id: 'item-1',
-              description: transcript,
-              quantity: 1,
-              unitPrice: 0,
-              total: 0,
-              category: null,
-            },
-          ],
-        }),
-      })
-    );
-  });
-
-  it.each([400, 500])(
-    'stops before extraction and deletes the upload on transcription failure (%i)',
-    async (status) => {
-      if (status === 400) transcribe.mockResolvedValue({ text: '   ' });
-      else transcribe.mockRejectedValue(new Error('synthetic transcription failure'));
-      const res = await submitRecording();
-      expect(res.status).toBe(status);
-      expect(res.body).toEqual({
-        success: false,
-        error:
-          status === 400
-            ? 'Keine Sprache im Audio erkannt'
-            : 'Transcription service failed: synthetic transcription failure',
+          items: [{ description: result.body.transcription }],
+        },
       });
-      expect(getModel).not.toHaveBeenCalled();
-      expect(findCustomers).not.toHaveBeenCalled();
-      await expect(access(audioPath)).rejects.toMatchObject({ code: 'ENOENT' });
     }
   );
 
-  it('keeps transcript, customer and invoice details out of route logs', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    generate.mockRejectedValueOnce(new Error(transcript));
-    await submitRecording();
-    const messages = [...log.mock.calls, ...warn.mock.calls]
-      .flat()
-      .map((value) => (value instanceof Error ? value.message : JSON.stringify(value)))
-      .join(' ');
-    for (const detail of [transcript, customer.name, extraction.invoiceNumber, audioPath]) {
-      expect(messages).not.toContain(detail);
+  it.each(['fallback disabled', 'customer lookup unavailable'])(
+    'keeps the manual draft local when %s',
+    async (reason) => {
+      if (reason === 'fallback disabled') vi.stubEnv('VOICE_VERTEX_GEMINI_MODEL', '');
+      else customers.mockRejectedValueOnce(new Error('fixture failure'));
+      remote
+        .mockResolvedValueOnce(reply({ text: transcript }))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }));
+      const result = await submit();
+      expect(result.body.invoice.total).toBe(0);
+      expect(token).not.toHaveBeenCalled();
+    }
+  );
+
+  it('rejects unsupported file types and foreign origins before inference', async () => {
+    const form = new FormData();
+    form.set('audio', new Blob(['fixture'], { type: 'text/plain' }), 'test.txt');
+    expect((await submit(form)).status).toBe(415);
+    expect((await submit(recording(), { origin: 'https://other.example.invalid' })).status).toBe(
+      403
+    );
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty upload or a second file', async () => {
+    expect((await submit(new FormData())).status).toBe(400);
+    const form = recording();
+    form.append('extra', new Blob(['fixture']), 'extra.bin');
+    expect((await submit(form)).status).toBe(413);
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it('rejects more than 10 MiB before contacting a provider', async () => {
+    const form = new FormData();
+    const audio = new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], { type: 'audio/webm' });
+    form.set('audio', audio, 'large.webm');
+    expect((await submit(form)).status).toBe(413);
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it('omits provider error details, transcript and customer data from route logs and errors', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      remote.mockRejectedValueOnce(new Error(transcript));
+      const result = await submit();
+      expect(result.body).toEqual({
+        success: false,
+        error: 'Voice processing temporarily unavailable',
+      });
+      expect(JSON.stringify(error.mock.calls)).not.toContain(transcript);
+    } finally {
+      error.mockRestore();
     }
   });
 });
