@@ -9,7 +9,7 @@ overrides:
   '@grpc/grpc-js@>=1.14.0 <1.14.4': '>=1.14.4'
   '@opentelemetry/core@<2.8.0': '>=2.8.0'
   '@protobufjs/utf8@<=1.1.0': '>=1.1.1'
-  '@tootallnate/once@<2.0.1': '>=2.0.1'
+  '@tootallnate/once@<2.0.1': ^2.0.1
   '@xmldom/xmldom@<0.8.12': '>=0.8.12'
   '@xmldom/xmldom@<0.8.13': '>=0.8.13'
   '@xmldom/xmldom@>=0.7.0 <=0.8.13': '>=0.8.14'
@@ -150,7 +150,7 @@ overrides:
   tmp@<0.2.6: '>=0.2.6'
   turbo@<=2.9.13: '>=2.9.14'
   turbo@>=1.1.0 <2.9.14: '>=2.9.14'
-  uuid@<11.1.1: '>=11.1.1'
+  uuid@<11.1.1: ^11.1.1
   ws@>=8.0.0 <8.20.1: '>=8.20.1'
   ws@>=8.0.0 <8.21.0: '>=8.21.0'
   yaml@>=2.0.0 <2.8.3: '>=2.8.3'
@@ -1597,7 +1597,7 @@ packages:
       google-gax: 4.6.1
       pumpify: 2.0.1
       stream-events: 1.0.5
-      uuid: 14.0.2
+      uuid: 11.1.1
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -1615,7 +1615,7 @@ packages:
       google-gax: 5.0.6
       pumpify: 2.0.1
       stream-events: 1.0.5
-      uuid: 14.0.2
+      uuid: 11.1.1
     transitivePeerDependencies:
       - supports-color
     dev: false
@@ -3828,7 +3828,7 @@ packages:
     dependencies:
       '@sentry/bundler-plugin-core': 4.9.0
       unplugin: 1.0.1
-      uuid: 14.0.2
+      uuid: 11.1.1
       webpack: 5.105.0
     transitivePeerDependencies:
       - encoding
@@ -4019,10 +4019,10 @@ packages:
       '@testing-library/dom': 9.3.4
     dev: true
 
-  /@tootallnate/once@3.0.1:
+  /@tootallnate/once@2.0.1:
     resolution:
       {
-        integrity: sha512-VyMVKRrpHTT8PnotUeV8L/mDaMwD5DaAKCFLP73zAqAtvF0FCqky+Ki7BYbFCYQmqFyTe9316Ed5zS70QUR9eg==,
+        integrity: sha512-HqmEUIGRJ5fSXchkVgR5F7qn48bDBzv0kWj/Kfu5e6uci4UlEeng4331LnBkWffb++Ei3FOVLxo8JJWMFBDMeQ==,
       }
     engines: { node: '>= 10' }
 
@@ -8547,7 +8547,7 @@ packages:
       https-proxy-agent: 7.0.6
       is-stream: 2.0.1
       node-fetch: 2.7.0
-      uuid: 14.0.2
+      uuid: 11.1.1
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -8861,7 +8861,7 @@ packages:
       proto3-json-serializer: 2.0.2
       protobufjs: 8.8.0
       retry-request: 7.0.2
-      uuid: 14.0.2
+      uuid: 11.1.1
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -9112,7 +9112,7 @@ packages:
       }
     engines: { node: '>= 6' }
     dependencies:
-      '@tootallnate/once': 3.0.1
+      '@tootallnate/once': 2.0.1
       agent-base: 6.0.2
       debug: 4.4.3
     transitivePeerDependencies:
@@ -13430,7 +13430,7 @@ packages:
       https-proxy-agent: 5.0.1
       node-fetch: 2.7.0
       stream-events: 1.0.5
-      uuid: 14.0.2
+      uuid: 11.1.1
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -14130,10 +14130,10 @@ packages:
     dev: false
     optional: true
 
-  /uuid@14.0.2:
+  /uuid@11.1.1:
     resolution:
       {
-        integrity: sha512-xZe/16rV4aa+HGSOCiY2YeLT1OybRLrrkL/Rqaq7p7GMVXjFh+6wN4oMYgjFmnSnhY8t6Xpdl2l9qmnHYuMHwQ==,
+        integrity: sha512-vIYxrBCC/N/K+Js3qSN88go7kIfNPssr/hHCesKCQNAjmgvYS2oqr69kIufEG+O4+PfezOH4EbIeHCfFov8ZgQ==,
       }
     hasBin: true
 
