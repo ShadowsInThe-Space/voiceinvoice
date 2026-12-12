@@ -209,6 +209,19 @@ describe('Invoice Creation Page', () => {
   });
 
   describe('Edit and Save Workflow', () => {
+    it('lets the operator correct an out-of-range amount without losing the draft', async () => {
+      const user = userEvent.setup();
+      render(<NewInvoicePage />);
+      await triggerRecordingFlow(user);
+      await user.click(screen.getByRole('button', { name: /manuell anpassen/i }));
+      const quantity = screen.getByPlaceholderText('Menge');
+      await user.type(quantity, '0000000000');
+      expect(screen.getByRole('button', { name: 'Rechnung erstellen' })).toBeDisabled();
+      await user.clear(quantity);
+      await user.type(quantity, '2');
+      expect(screen.getByRole('button', { name: 'Rechnung erstellen' })).toBeEnabled();
+    });
+
     it('edits the dictated line, retains the invoice number and applies zero VAT', async () => {
       const user = userEvent.setup();
       render(<NewInvoicePage />);

@@ -1,3 +1,4 @@
+import { lineAmount } from '@voiceinvoice/financial-engine';
 /**
  * Entity Extraction Module for VoiceInvoice Enterprise.
  *
@@ -424,7 +425,7 @@ export function extractInvoiceItems(text: string): InvoiceItem[] {
     const formattedDescription = description.charAt(0).toUpperCase() + description.slice(1);
     const priceStr = match[3].replace(',', '.');
     const unitPrice = parseFloat(priceStr);
-    const total = quantity * unitPrice;
+    const total = lineAmount(quantity, unitPrice);
 
     items.push({
       description: formattedDescription,

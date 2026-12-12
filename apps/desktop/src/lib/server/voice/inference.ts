@@ -1,3 +1,4 @@
+import { control, voiceAgent } from '../agents';
 import { GoogleAuth } from 'google-auth-library';
 import {
   GoogleChirpClient,
@@ -37,7 +38,10 @@ function redactContacts(text: string): string {
  */
 export async function transcribeRecording(audio: Buffer, mime: string): Promise<string> {
   const provider = process.env.VOICE_STT_PROVIDER || 'neobox';
-  if (provider === 'neobox') return redactContacts(await transcribeOnNeobox(audio, mime));
+  if (provider === 'neobox')
+    return redactContacts(
+      await control.run(voiceAgent, 'audio', 'neobox_stt', () => transcribeOnNeobox(audio, mime))
+    );
   if (provider !== 'chirp') throw new Error('Invalid voice transcription provider');
   const projectId = process.env.GOOGLE_CLOUD_PROJECT;
   if (!projectId) throw new Error('Missing GOOGLE_CLOUD_PROJECT environment variable');
@@ -46,10 +50,12 @@ export async function transcribeRecording(audio: Buffer, mime: string): Promise<
     location: 'europe-west3',
     recognizerId: process.env.CHIRP3_RECOGNIZER || 'invoice-chirp3-de',
   });
-  const { text } = await chirp.transcribeWithRedaction(audio, 'de-DE', {
-    redactEmails: true,
-    redactPhoneNumbers: true,
-  });
+  const { text } = await control.run(voiceAgent, 'audio', 'google_chirp', () =>
+    chirp.transcribeWithRedaction(audio, 'de-DE', {
+      redactEmails: true,
+      redactPhoneNumbers: true,
+    })
+  );
   return redactContacts(text);
 }
 
@@ -91,7 +97,11 @@ export async function extractVoiceInvoice(
   customerNames: string[] | undefined
 ): Promise<VoiceExtraction> {
   try {
-    return parseVoiceExtraction(await completeOnNeobox(generateExtractionPrompt(text), true));
+    return parseVoiceExtraction(
+      await control.run(voiceAgent, 'text', 'neobox_extract', () =>
+        completeOnNeobox(generateExtractionPrompt(text), true)
+      )
+    );
   } catch {
     console.warn('[Voice API] Self-hosted extraction unavailable');
   }
@@ -100,10 +110,8 @@ export async function extractVoiceInvoice(
   if (model && project && customerNames) {
     try {
       const { anonymizedText, tokenMap } = anonymizeCustomers(text, customerNames);
-      const reply = await extractWithVertex(
-        generateExtractionPrompt(anonymizedText),
-        model,
-        project
+      const reply = await control.run(voiceAgent, 'text', 'google_vertex', () =>
+        extractWithVertex(generateExtractionPrompt(anonymizedText), model, project)
       );
       const fields = parseVoiceExtraction(reply);
       if (fields.customerName) fields.customerName = deanonymize(fields.customerName, tokenMap);

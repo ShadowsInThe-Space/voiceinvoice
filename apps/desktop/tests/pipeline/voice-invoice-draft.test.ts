@@ -28,3 +28,18 @@ describe('buildVoiceInvoiceDraft', () => {
     });
   });
 });
+
+it('rounds each half-cent line before adding VAT like the MCP calculator', () => {
+  const draft = buildVoiceInvoiceDraft(
+    {
+      items: ['Schnitt', 'Ton'].map((description) => ({
+        description,
+        quantity: 0.5,
+        unitPrice: 2.01,
+      })),
+    },
+    []
+  );
+  expect(draft.items.map((item) => item.total)).toEqual([1.01, 1.01]);
+  expect(draft).toMatchObject({ subtotal: 2.02, taxAmount: 0.38, total: 2.4 });
+});

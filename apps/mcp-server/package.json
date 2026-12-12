@@ -16,6 +16,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
+    "@voiceinvoice/agent-control": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@voiceinvoice/financial-engine": "workspace:*",
     "jose": "6.3.1",

@@ -17,6 +17,8 @@ Der Desktop-Server liest die Variablen aus seiner Prozessumgebung. Für die Neob
 
 ## Features
 
+- **[E-Rechnung](docs/e-rechnung.md)** — Gespeicherte Rechnungen lokal als XRechnung oder ZUGFeRD herunterladen.
+- **[Agenten-Kontrollzentrum](apps/mcp-server/README.md#agenten-kontrollzentrum)** — Zugriffe im Desktop-Profil einschränken, Entwürfe freigeben und neue Aufrufe sperren.
 - **[MCP für KI-Agenten](apps/mcp-server/README.md)** — Rechnungen lokal berechnen und prüfen. Zugriff auf das Desktop-Profil und das Anlegen von Entwürfen erfordern eine separate Freigabe.
 - **Voice-to-Invoice** — Rechnungen per Sprache erstellen (Neobox, optional regionale Google-Dienste)
 - **Datenschutz im Rechnungsablauf** — serverseitige Redaktion und getrennte Anbieterwahl für Audio und Text
@@ -43,9 +45,10 @@ apps/
 ├── mcp-server/        # Werkzeuge für KI-Agenten
 └── proxy-server/      # Fastify-Backend
 packages/
+├── agent-control/     # Rechte und Freigaben im lokalen Profil
 ├── ai-orchestrator/   # Gemini + Chirp-3-Integration
 ├── database/          # Prisma-Clients (SQLite + PostgreSQL)
-├── financial-engine/  # Dezimalberechnung für MCP
+├── financial-engine/  # Dezimalberechnung für Desktop, Backend und MCP
 ├── privacy-engine/    # Dual-Layer-Anonymisierung
 └── shared-types/      # Zod-Schemas + TypeScript-Typen
 ```

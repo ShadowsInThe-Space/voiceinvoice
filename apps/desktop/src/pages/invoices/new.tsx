@@ -6,6 +6,7 @@
  * @module pages/invoices/new
  */
 
+import { lineAmount } from '@voiceinvoice/financial-engine';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { VoiceRecorderButton } from '../../components/VoiceRecorderButton';
@@ -21,7 +22,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis';
-import { provisionalInvoiceNumber } from '../../lib/pipeline/invoice-amounts';
+import { provisionalInvoiceNumber, previewAmounts } from '../../lib/pipeline/invoice-amounts';
 import { PDFExporter } from '../../lib/export/pdf-exporter';
 
 /**
@@ -468,7 +469,7 @@ export default function NewInvoicePage(): React.ReactElement {
           description: item.description,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
-          total: item.total || item.quantity * item.unitPrice,
+          total: item.total ?? lineAmount(item.quantity, item.unitPrice),
           category: null,
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -549,22 +550,21 @@ export default function NewInvoicePage(): React.ReactElement {
    * Berechnet Summen aus den Positionen des manuellen Formulars.
    */
   const manualTotals = useMemo(() => {
-    let subtotal = 0;
-    manualForm.items.forEach((item) => {
-      const q = typeof item.quantity === 'number' ? item.quantity : 0;
-      const p = typeof item.unitPrice === 'number' ? item.unitPrice : 0;
-      subtotal += q * p;
-    });
-    const taxRate = Number(manualForm.taxRate);
-    const taxAmount = subtotal * (taxRate / 100);
-    const total = subtotal + taxAmount;
-    return { subtotal, taxAmount, total };
+    return previewAmounts(
+      manualForm.items.map((item) => ({
+        ...item,
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unitPrice),
+      })),
+      Number(manualForm.taxRate)
+    );
   }, [manualForm.items, manualForm.taxRate]);
 
   /**
    * Handler fuer das Erstellen der Rechnung aus der manuellen Eingabe.
    */
   const handleManualSubmit = useCallback(() => {
+    if (!manualTotals) return;
     const { subtotal, taxAmount, total } = manualTotals;
     const taxRate = Number(manualForm.taxRate);
 
@@ -587,9 +587,7 @@ export default function NewInvoicePage(): React.ReactElement {
         description: item.description || 'Position',
         quantity: typeof item.quantity === 'number' ? item.quantity : 0,
         unitPrice: typeof item.unitPrice === 'number' ? item.unitPrice : 0,
-        total:
-          (typeof item.quantity === 'number' ? item.quantity : 0) *
-          (typeof item.unitPrice === 'number' ? item.unitPrice : 0),
+        total: manualTotals.items[index].total,
         unit: item.unit || 'Stück',
       })),
       subtotal,
@@ -850,7 +848,9 @@ export default function NewInvoicePage(): React.ReactElement {
                         Zwischensumme:
                       </span>
                       <span className="text-lg font-black">
-                        {formatCurrency(manualTotals.subtotal)}
+                        {manualTotals
+                          ? formatCurrency(manualTotals.subtotal)
+                          : 'Betrag außerhalb des zulässigen Bereichs'}
                       </span>
                     </div>
 
@@ -878,6 +878,7 @@ export default function NewInvoicePage(): React.ReactElement {
                     type="button"
                     onClick={handleManualSubmit}
                     disabled={
+                      !manualTotals ||
                       !manualForm.customerName ||
                       manualForm.items.length === 0 ||
                       !manualForm.items[0].description

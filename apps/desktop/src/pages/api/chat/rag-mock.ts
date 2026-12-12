@@ -7,6 +7,7 @@
  * @module api/chat/rag-mock
  */
 
+import { control, chatAgent } from '@/lib/server/agents';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { completeOnNeobox } from '@/lib/server/neobox';
 import type { Invoice, Customer } from '@/generated/prisma';
@@ -53,6 +54,10 @@ export default async function handler(
   }
 
   try {
+    if (!(await control.available(chatAgent)).includes('chat')) {
+      res.status(403).json({ error: 'Chat gesperrt' });
+      return;
+    }
     // Get all invoices from SQLite
     const invoices = await prisma.invoice.findMany({
       where: { deletedAt: null },
@@ -102,7 +107,9 @@ ANWEISUNG:
 
 ANTWORT:`;
 
-    const answer = (await completeOnNeobox(prompt)).trim();
+    const answer = (
+      await control.run(chatAgent, 'chat', 'neobox_chat', () => completeOnNeobox(prompt))
+    ).trim();
 
     // Map sources
     const sources = invoices.slice(0, 5).map((inv: Invoice & { customer: Customer | null }) => ({

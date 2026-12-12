@@ -30,6 +30,18 @@ Für einen MCP-Client mit stdio den absoluten Pfad anpassen und den Client neu s
 }
 ```
 
+## Agenten-Kontrollzentrum
+
+Im Desktop unter **Agenten** (`/agents`) werden Sprachrechnung, Dokumentenchat, gegebenenfalls Google-Sprachausgabe und die zuletzt am selben SQLite-Profil aufgetretenen MCP-Identitäten angezeigt. Der Desktop zeigt die konfigurierten Anbieter und Datenarten an. Ein MCP-Aufrufer erhält das Ergebnis seiner Werkzeuge. Sein Modell und die Weiterverwendung der Daten sind für den Server unbekannt.
+
+- `MCP_DATABASE_PATH` muss auf dieselbe **beschreibbare** lokale SQLite-Datei zeigen. Auch Leseaufrufe protokollieren Aktivität im Profil. Die Tabelle wird bei älteren Installationen beim ersten Zugriff angelegt. Eine nicht lesbare Richtlinie blockiert den Aufruf. Pro Agent eine eigene stabile `MCP_AGENT_ID` setzen. Bei HTTP bestimmt der verifizierte Token die Identität.
+- Die Oberfläche kann die zuletzt erteilten Rechte einschränken. Bereits verbundene Agenten werden bei jedem Werkzeugaufruf geprüft. Die Oberfläche kann keine zusätzlichen Host- oder Token-Rechte erteilen.
+- **Jeden MCP-Entwurf vor dem Speichern freigeben** ist optional und standardmäßig aus. Wenn aktiviert, erhält der erste Aufruf `APPROVAL_REQUIRED`. Im Kontrollzentrum Positionenzahl, Brutto und Agent prüfen. Nach Freigabe den identischen Aufruf mit derselben UUID wiederholen. Die Freigabe ist an Agent, Kunde, UUID und sämtliche validierten Rechnungsdaten gebunden. Sie gilt für einen Versuch und höchstens zehn Minuten ab Anfrage. Änderungen erfordern eine neue Entscheidung. `APPROVAL_DENIED` bedeutet abgelehnt. Keine automatischen Wiederholungsschleifen starten. Die vollständige fachliche Prüfung erfolgt anschließend am Entwurf. Versand bleibt ausgeschlossen.
+- **Notstopp** sperrt neue MCP- und Modellaufrufe dieses Profils, einschließlich der integrierten Sprach-, Chat- und Sprachausgaberouten. Bereits gestartete Aufrufe können abschließen. Änderungen der Richtlinien verwerfen die Warteschlange. Die Anzeige aktualisiert sich alle fünf Sekunden. Nach zwei Minuten wird bei fehlender Rückmeldung eine Zeitüberschreitung angezeigt.
+- Die Tabelle hält die letzten 100 Aktivitäten, bis zu 100 zuletzt gesehene Agenten und bis zu 50 aktuelle Anfragen. Sie enthält Pseudonyme, technische Aktionen, Zeiten, Rechte und für Freigaben den Fingerabdruck, die Positionszahl und die Bruttosumme. Keine Prompt-, Audio-, Adress- oder Positionsinhalte. Das ist eine betriebliche Anzeige ohne revisionssichere Historie.
+
+Das Kontrollzentrum verwaltet weder profilfreie MCP-Rechner noch andere Profile, unabhängige Proxy- oder n8n-Prozesse oder direkte Datenbankzugriffe. Dateirechte und vertrauenswürdige lokale Prozesse bleiben Voraussetzung. Ein Betreiber mit Schreibzugriff auf SQLite kann die Richtlinie ändern.
+
 ## Welche Werkzeuge darf der Agent nutzen?
 
 | Werkzeug                | Freigabe            | Ein- und Ausgabe                                                                                                                                                                      |

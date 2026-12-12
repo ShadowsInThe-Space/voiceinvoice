@@ -28,6 +28,9 @@ interface InvoiceDetail {
     email: string | null;
     phone: string | null;
     address: string | null;
+    city: string | null;
+    zipCode: string | null;
+    country: string;
   };
   items: Array<{
     id: string;
@@ -69,11 +72,9 @@ export default async function handler(
       return;
     }
 
-    console.log('[Get Invoice API] Fetching invoice:', id);
-
     // Fetch invoice with customer and items
     const invoice = await prisma.invoice.findUnique({
-      where: { id },
+      where: { id, deletedAt: null, customer: { deletedAt: null } },
       include: {
         customer: true,
         items: true,
@@ -84,8 +85,6 @@ export default async function handler(
       res.status(404).json({ success: false, error: 'Invoice not found' });
       return;
     }
-
-    console.log('[Get Invoice API] Found invoice:', invoice.number);
 
     // Transform to match frontend format
     const transformedInvoice: InvoiceDetail = {
@@ -107,6 +106,9 @@ export default async function handler(
         email: invoice.customer.email,
         phone: invoice.customer.phone,
         address: invoice.customer.address,
+        city: invoice.customer.city,
+        zipCode: invoice.customer.zipCode,
+        country: invoice.customer.country,
       },
       items: invoice.items.map((item) => ({
         id: item.id,
@@ -124,11 +126,7 @@ export default async function handler(
       success: true,
       invoice: transformedInvoice,
     });
-  } catch (error) {
-    console.error('[Get Invoice API] Error:', error);
-
-    const errorMessage = error instanceof Error ? error.message : 'Failed to fetch invoice';
-
-    res.status(500).json({ success: false, error: errorMessage });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to fetch invoice' });
   }
 }

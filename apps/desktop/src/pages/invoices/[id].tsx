@@ -6,6 +6,8 @@
  * @module pages/invoices/[id]
  */
 
+import { EInvoiceExport } from '../../components/EInvoiceExport';
+import { lineAmount } from '@voiceinvoice/financial-engine';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import {
@@ -166,6 +168,7 @@ export default function InvoiceDetailPage(): React.ReactElement {
             id: data.invoice.id,
             invoiceNumber: data.invoice.invoiceNumber,
             date: new Date(data.invoice.date),
+            hasDueDate: Boolean(data.invoice.dueDate),
             dueDate: data.invoice.dueDate
               ? new Date(data.invoice.dueDate)
               : new Date(data.invoice.date),
@@ -181,6 +184,9 @@ export default function InvoiceDetailPage(): React.ReactElement {
               name: data.invoice.customer.name,
               email: data.invoice.customer.email,
               address: data.invoice.customer.address,
+              city: data.invoice.customer.city,
+              zipCode: data.invoice.customer.zipCode,
+              country: data.invoice.customer.country,
             },
             items: data.invoice.items || [],
             createdAt: new Date(data.invoice.createdAt),
@@ -256,7 +262,7 @@ export default function InvoiceDetailPage(): React.ReactElement {
                 description: item.description,
                 quantity: item.quantity,
                 unitPrice: item.unitPrice,
-                total: item.total || item.quantity * item.unitPrice,
+                total: item.total ?? lineAmount(item.quantity, item.unitPrice),
                 category: item.category || null,
                 createdAt: invoice.createdAt,
                 updatedAt: invoice.updatedAt,
@@ -382,7 +388,7 @@ Mit freundlichen Grüßen`;
       itemsText = `Positionen: ${invoice.items
         .map(
           (item: any, idx: number) =>
-            `Position ${idx + 1}: ${item.description}, ${item.quantity} mal ${formatCurrency(item.unitPrice)}, ergibt ${formatCurrency(item.total || item.quantity * item.unitPrice)}`
+            `Position ${idx + 1}: ${item.description}, ${item.quantity} mal ${formatCurrency(item.unitPrice)}, ergibt ${formatCurrency(item.total ?? lineAmount(item.quantity, item.unitPrice))}`
         )
         .join('. ')}.`;
     }
@@ -536,6 +542,7 @@ Mit freundlichen Grüßen`;
         </div>
       </div>
 
+      {invoice.items && <EInvoiceExport key={invoice.id} invoice={invoice} />}
       {/* Invoice Card */}
       <div className="bg-white dark:bg-gray-900 rounded-3xl border border-border/50 shadow-2xl overflow-hidden">
         {/* Header */}
@@ -617,7 +624,7 @@ Mit freundlichen Grüßen`;
                         {formatCurrency(item.unitPrice)}
                       </td>
                       <td className="py-4 text-right font-mono font-bold text-foreground">
-                        {formatCurrency(item.total || item.quantity * item.unitPrice)}
+                        {formatCurrency(item.total ?? lineAmount(item.quantity, item.unitPrice))}
                       </td>
                     </tr>
                   ))}

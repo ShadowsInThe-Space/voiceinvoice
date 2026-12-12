@@ -197,3 +197,24 @@ it('accepts completed checkout only after payment and uses contact fallbacks', a
     });
   }
 });
+
+it('recomputes model line prices, net and VAT from the same decimal inputs as desktop', async () => {
+  mocks.generateContent.mockResolvedValueOnce({
+    response: {
+      text: () =>
+        JSON.stringify({
+          netAmount: 987,
+          taxRate: 19,
+          items: [{ description: 'Schnitt', quantity: 0.5, unitPrice: 2.01, total: 987 }],
+        }),
+    },
+  });
+  expect(await extractInvoiceData('Demo')).toMatchObject({
+    invoice: {
+      items: [{ total: 1.01 }],
+      netAmount: 1.01,
+      taxAmount: 0.19,
+      grossAmount: 1.2,
+    },
+  });
+});

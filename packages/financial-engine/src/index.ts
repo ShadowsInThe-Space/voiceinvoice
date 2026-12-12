@@ -30,18 +30,18 @@ export const vatInput = z.strictObject({ net: cents, taxRate });
 /** Canonical inputs for the desktop draft adapter. */
 export type InvoiceInput = z.infer<typeof invoiceInput>;
 
-interface Totals extends Record<string, unknown> {
+interface Totals<T = InvoiceInput['taxRate']> extends Record<string, unknown> {
   currency: 'EUR';
-  taxRate: InvoiceInput['taxRate'];
+  taxRate: T;
   subtotal: string;
   taxAmount: string;
   total: string;
 }
 
-function totals(net: Decimal, rate: InvoiceInput['taxRate']): Totals {
+function totals<T extends string | number>(net: Decimal, rate: T): Totals<T> {
   const tax = net.times(rate).div(100).toDecimalPlaces(2);
   return {
-    currency: 'EUR',
+    currency: 'EUR' as const,
     taxRate: rate,
     subtotal: net.toFixed(2),
     taxAmount: tax.toFixed(2),
@@ -68,9 +68,24 @@ export function calculateInvoice(input: InvoiceInput): Totals & {
   items: { base: string; discount: string; total: string }[];
 } {
   const invoice = invoiceInput.parse(input);
+  return calculate(invoice.items, invoice.taxRate);
+}
+
+type Price = {
+  quantity: string | number;
+  unitPrice: string | number;
+  discountPercent?: string | undefined;
+};
+
+function calculate<T extends number | string>(
+  lines: readonly Price[],
+  rate: T
+): Totals<T> & { items: { base: string; discount: string; total: string }[] } {
   let net = new Amount(0);
-  const items = invoice.items.map((item) => {
+  const items = lines.map((item) => {
     const base = new Amount(item.quantity).times(item.unitPrice).toDecimalPlaces(2);
+    if (!base.isFinite() || base.abs().greaterThan('99999999999.99'))
+      throw new RangeError('Line exceeds supported range');
     const discount = base
       .times(item.discountPercent ?? '0')
       .div(100)
@@ -80,6 +95,41 @@ export function calculateInvoice(input: InvoiceInput): Totals & {
     return { base: base.toFixed(2), discount: discount.toFixed(2), total: total.toFixed(2) };
   });
   // Bound values before conversion to the desktop's existing SQLite REAL columns.
-  if (net.greaterThan('99999999999.99')) throw new RangeError('Invoice exceeds supported range');
-  return { ...totals(net, invoice.taxRate), items };
+  if (!net.isFinite() || net.abs().greaterThan('99999999999.99'))
+    throw new RangeError('Invoice exceeds supported range');
+  return { ...totals(net, rate), items };
+}
+
+/**
+ * Calculate stored EUR amounts using the same rounding as the decimal-string MCP contract.
+ * @param lines - Numeric desktop or provider rows, including signed adjustments.
+ * @param rate - Single percentage for the invoice.
+ * @returns Cent-rounded rows and sums compatible with existing SQLite columns.
+ */
+export function priceInvoice<T extends { quantity: number; unitPrice: number }>(
+  lines: readonly T[],
+  rate: number
+): { items: (T & { total: number })[]; subtotal: number; taxAmount: number; total: number } {
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new RangeError('Invalid VAT rate');
+  // Do not honor extra properties (e.g. a provider-supplied discount or line total).
+  const result = calculate(
+    lines.map(({ quantity, unitPrice }) => ({ quantity, unitPrice })),
+    rate
+  );
+  return {
+    items: lines.map((item, index) => ({ ...item, total: Number(result.items[index].total) })),
+    subtotal: Number(result.subtotal),
+    taxAmount: Number(result.taxAmount),
+    total: Number(result.total),
+  };
+}
+
+/**
+ * Price a single line without VAT.
+ * @param quantity - Number of units.
+ * @param unitPrice - Net price per unit.
+ * @returns Net line amount in euros.
+ */
+export function lineAmount(quantity: number, unitPrice: number): number {
+  return priceInvoice([{ quantity, unitPrice }], 0).subtotal;
 }

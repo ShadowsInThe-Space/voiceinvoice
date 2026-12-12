@@ -1,3 +1,4 @@
+import { ControlError } from '@voiceinvoice/agent-control';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
@@ -13,7 +14,7 @@ import {
   invoiceInput,
   vatInput,
 } from '@voiceinvoice/financial-engine';
-import { type DesktopInvoices, DraftError, draftInput } from './invoices.js';
+import { type DesktopInvoices, DraftError, draftInput, fingerprint } from './invoices.js';
 
 /** Least-privilege capabilities. An HTTP token may narrow but never expand this list. */
 export const scopes = [
@@ -36,6 +37,7 @@ const validation = invoiceInput.extend({
 });
 
 interface Operation {
+  scope: Scope;
   definition: Tool;
   invoke: (args: unknown) => Promise<Record<string, unknown>>;
 }
@@ -62,6 +64,7 @@ export function createServer(principal: Principal, db?: DesktopInvoices): Server
     if (!principal.scopes.includes(scope)) return;
     const inputSchema = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' });
     tools.set(name, {
+      scope,
       definition: {
         name,
         description,
@@ -73,7 +76,18 @@ export function createServer(principal: Principal, db?: DesktopInvoices): Server
           openWorldHint: false,
         },
       },
-      invoke: async (args) => run(schema.parse(args)),
+      invoke: async (args) => {
+        const input = schema.parse(args);
+        if (!db) return run(input);
+        const execute = async (): Promise<Record<string, unknown>> => run(input);
+        if (scope !== 'invoices:draft') return db.control.run(principal, scope, name, execute);
+        const { customerId, requestId, ...invoice } = draftInput.parse(input);
+        return db.control.run(principal, scope, name, execute, {
+          id: fingerprint(principal.actor, customerId, requestId, invoice),
+          count: invoice.items.length,
+          total: calculateInvoice(invoice).total,
+        });
+      },
     });
   }
 
@@ -128,9 +142,12 @@ export function createServer(principal: Principal, db?: DesktopInvoices): Server
       (input) => db.create(principal.actor, input)
     );
   }
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: Array.from(tools.values(), (value) => value.definition),
-  }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const allowed = db ? await db.control.available(principal) : principal.scopes;
+    return {
+      tools: [...tools.values()].filter((t) => allowed.includes(t.scope)).map((t) => t.definition),
+    };
+  });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }): Promise<CallToolResult> => {
     const operation = tools.get(params.name);
     let outcome = 'OK';
@@ -142,7 +159,7 @@ export function createServer(principal: Principal, db?: DesktopInvoices): Server
         content: [{ type: 'text', text: JSON.stringify(result) }],
       };
     } catch (error) {
-      if (error instanceof DraftError) outcome = error.message;
+      if (error instanceof DraftError || error instanceof ControlError) outcome = error.message;
       else if (error instanceof z.ZodError || error instanceof RangeError)
         outcome = 'INVALID_INPUT';
       else outcome = 'OPERATION_FAILED';

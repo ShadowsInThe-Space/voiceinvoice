@@ -5,6 +5,7 @@ on:
       - 'apps/mcp-server/**'
       - 'apps/desktop/prisma/schema.prisma'
       - 'packages/financial-engine/**'
+      - 'packages/agent-control/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/mcp.yml'

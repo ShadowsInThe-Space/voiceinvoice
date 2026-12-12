@@ -1,3 +1,4 @@
+import { priceInvoice } from '@voiceinvoice/financial-engine';
 import { provisionalInvoiceNumber } from './invoice-amounts';
 import { z } from 'zod';
 import { matchCustomer } from '../database/match-customer';
@@ -77,24 +78,18 @@ export function buildVoiceInvoiceDraft(
       description: item.description || 'Leistung',
       quantity,
       unitPrice,
-      total: quantity * unitPrice,
       category: item.category || null,
     };
   });
 
-  const subtotal = items.reduce((sum, item) => sum + item.total, 0);
   const taxRate = extraction.taxRate ?? 19;
-  const taxAmount = subtotal * (taxRate / 100);
   return {
     id: 'inv-' + Date.now(),
     number: extraction.invoiceNumber || provisionalInvoiceNumber(),
     customerId: customer.id,
     customer,
-    items,
-    subtotal,
     taxRate,
-    taxAmount,
-    total: subtotal + taxAmount,
+    ...priceInvoice(items, taxRate),
     status: extraction.status || 'DRAFT',
     createdAt: new Date().toISOString(),
     isExistingCustomer: Boolean(match),

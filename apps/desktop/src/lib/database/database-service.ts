@@ -7,6 +7,7 @@
  * @module lib/database/database-service
  */
 
+import { priceInvoice } from '@voiceinvoice/financial-engine';
 import { PrismaClient, Customer, Invoice, InvoiceItem, Setting } from '@/generated/prisma';
 
 /**
@@ -286,13 +287,7 @@ export class DatabaseService {
     const now = new Date().toISOString();
     const taxRate = input.taxRate ?? 19.0;
 
-    // Calculate totals
-    let subtotal = 0;
-    for (const item of input.items) {
-      subtotal += item.quantity * item.unitPrice;
-    }
-    const taxAmount = subtotal * (taxRate / 100);
-    const total = subtotal + taxAmount;
+    const { items, subtotal, taxAmount, total } = priceInvoice(input.items, taxRate);
 
     // Use transaction to ensure Invoice exists before InvoiceItems reference it
     await this.prisma.$transaction(async (tx) => {
@@ -319,9 +314,8 @@ export class DatabaseService {
       );
 
       // Then create items within the same transaction
-      for (const item of input.items) {
+      for (const item of items) {
         const itemId = this.generateId();
-        const itemTotal = item.quantity * item.unitPrice;
 
         await tx.$executeRawUnsafe(
           `INSERT INTO InvoiceItem (id, invoiceId, description, quantity, unitPrice, total, category, createdAt, updatedAt, syncVersion)
@@ -331,7 +325,7 @@ export class DatabaseService {
           item.description,
           item.quantity,
           item.unitPrice,
-          itemTotal,
+          item.total,
           item.category ?? null,
           now,
           now
