@@ -1,0 +1,42 @@
+// Fabricated data only. Check digits are for offline validator fixtures.
+export const sample = {
+  number: 'TEST-2027-01',
+  issue: '2027-01-03',
+  delivery: '2027-01-02',
+  due: '2027-02-02',
+  currency: 'EUR',
+  reference: 'TEST-KOSTENSTELLE-17',
+  seller: {
+    name: 'Beispielstudio & Co. KG',
+    street: 'Testweg 1',
+    zip: '12345',
+    city: 'Musterstadt',
+    email: 'rechnung@example.invalid',
+    contact: 'Testkontakt',
+    phone: '+49 30 000000',
+    iban: 'DE36 0000 0000 0000 0000 00',
+    vat: 'DE123456788',
+  },
+  buyer: {
+    name: 'Musterfalter GmbH',
+    street: 'Fiktivweg 4',
+    zip: '54321',
+    city: 'Beispielort',
+    email: 'einkauf@example.invalid',
+  },
+  items: [
+    {
+      description: 'Schnitt & Ton <Probe>',
+      quantity: 0.5,
+      unitPrice: 2.01,
+      total: 1.01,
+      unit: 'HUR',
+    },
+    { description: 'Prüfdrucke', quantity: 2, unitPrice: 50, total: 100, unit: 'C62' },
+    { description: 'Rabatt', quantity: 1, unitPrice: -1.01, total: -1.01, unit: 'C62' },
+  ],
+  taxRate: 19,
+  subtotal: 100,
+  taxAmount: 19,
+  total: 119,
+};

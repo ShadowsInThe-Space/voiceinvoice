@@ -7,6 +7,7 @@
  * @module api/chat/rag
  */
 
+import { control, chatAgent } from '@/lib/server/agents';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { completeOnNeobox, embedOnNeobox } from '@/lib/server/neobox';
 import { createClient } from '@supabase/supabase-js';
@@ -106,6 +107,10 @@ export default async function handler(
   }
 
   try {
+    if (!(await control.available(chatAgent)).includes('chat')) {
+      res.status(403).json({ error: 'Chat gesperrt' });
+      return;
+    }
     const embeddingModel = process.env.NEOBOX_EMBEDDING_MODEL;
     const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -117,13 +122,21 @@ export default async function handler(
     }> = [];
     if (embeddingModel && supabaseUrl && supabaseKey) {
       try {
-        const queryEmbedding = await embedOnNeobox(query, embeddingModel);
+        const queryEmbedding = await control.run(chatAgent, 'search', 'neobox_embed', () =>
+          embedOnNeobox(query, embeddingModel)
+        );
         const supabase = createClient(supabaseUrl, supabaseKey);
-        const { data, error: searchError } = await supabase.rpc('match_documents', {
-          query_embedding: queryEmbedding,
-          match_threshold: 0.7,
-          match_count: maxDocuments,
-        });
+        const { data, error: searchError } = await control.run(
+          chatAgent,
+          'search',
+          'supabase_search',
+          async () =>
+            supabase.rpc('match_documents', {
+              query_embedding: queryEmbedding,
+              match_threshold: 0.7,
+              match_count: maxDocuments,
+            })
+        );
 
         if (!searchError) matches = data ?? [];
       } catch {
@@ -240,7 +253,9 @@ BENUTZERANFRAGE: ${query}
 
 DEINE ANTWORT:`;
 
-      const answer = (await completeOnNeobox(directPrompt)).trim();
+      const answer = (
+        await control.run(chatAgent, 'chat', 'neobox_chat', () => completeOnNeobox(directPrompt))
+      ).trim();
 
       res.status(200).json({
         answer,
@@ -279,7 +294,9 @@ BENUTZERANFRAGE: ${query}
 
 DEINE ANTWORT:`;
 
-    const answer = (await completeOnNeobox(prompt)).trim();
+    const answer = (
+      await control.run(chatAgent, 'chat', 'neobox_chat', () => completeOnNeobox(prompt))
+    ).trim();
 
     // Map sources for response
     const responseSources = matches.map((source) => {

@@ -120,12 +120,21 @@ importers:
       '@google/generative-ai':
         specifier: ^0.21.0
         version: 0.21.0
+      '@pdf-lib/fontkit':
+        specifier: 1.1.1
+        version: 1.1.1
       '@prisma/client':
         specifier: ^5.9.0
         version: 5.22.0(prisma@5.22.0)
       '@sentry/nextjs':
         specifier: ^10.78.0
         version: 10.78.0(@opentelemetry/core@2.12.0)(@opentelemetry/sdk-trace-base@2.12.0)(next@15.5.29)(react@18.3.1)(webpack@5.113.0)
+      '@voiceinvoice/agent-control':
+        specifier: workspace:*
+        version: link:../../packages/agent-control
+      '@voiceinvoice/financial-engine':
+        specifier: workspace:*
+        version: link:../../packages/financial-engine
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -150,6 +159,9 @@ importers:
       next:
         specifier: ^15.5.29
         version: 15.5.29(@babel/core@7.29.19)(@opentelemetry/api@1.9.1)(@types/node@20.19.30)(react-dom@18.3.1)(react@18.3.1)
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -253,6 +265,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@voiceinvoice/agent-control':
+        specifier: workspace:*
+        version: link:../../packages/agent-control
       '@voiceinvoice/financial-engine':
         specifier: workspace:*
         version: link:../../packages/financial-engine
@@ -305,6 +320,9 @@ importers:
       '@voiceinvoice/encryption-layer':
         specifier: workspace:*
         version: link:../../packages/encryption-layer
+      '@voiceinvoice/financial-engine':
+        specifier: workspace:*
+        version: link:../../packages/financial-engine
       '@voiceinvoice/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -340,11 +358,33 @@ importers:
         specifier: ^4.1.0
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@20.19.30)(@vitest/coverage-istanbul@4.1.12)(jsdom@24.1.3)(vite@7.3.8)
 
+  packages/agent-control:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^20.11.0
+        version: 20.19.43
+      '@vitest/coverage-v8':
+        specifier: 4.1.12
+        version: 4.1.12(vitest@4.1.12)
+      typescript:
+        specifier: ^5.3.0
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@20.19.43)(@vitest/coverage-istanbul@4.1.12)(@vitest/coverage-v8@4.1.12)(vite@7.3.8)
+
   packages/ai-orchestrator:
     dependencies:
       '@google/generative-ai':
         specifier: ^0.21.0
         version: 0.21.0
+      '@voiceinvoice/financial-engine':
+        specifier: workspace:*
+        version: link:../financial-engine
       '@voiceinvoice/privacy-engine':
         specifier: workspace:*
         version: link:../privacy-engine
@@ -2791,6 +2831,33 @@ packages:
       }
     dependencies:
       '@noble/hashes': 1.8.0
+    dev: false
+
+  /@pdf-lib/fontkit@1.1.1:
+    resolution:
+      {
+        integrity: sha512-KjMd7grNapIWS/Dm0gvfHEilSyAmeLvrEGVcqLGi0VYebuqqzTbgF29efCx7tvx+IEbG3zQciRSWl3GkUSvjZg==,
+      }
+    dependencies:
+      pako: 1.0.11
+    dev: false
+
+  /@pdf-lib/standard-fonts@1.0.0:
+    resolution:
+      {
+        integrity: sha512-hU30BK9IUN/su0Mn9VdlVKsWBS6GyhVfqjwl1FjZN4TxP6cCw0jP2w7V3Hf5uX7M0AZJ16vey9yE0ny7Sa59ZA==,
+      }
+    dependencies:
+      pako: 1.0.11
+    dev: false
+
+  /@pdf-lib/upng@1.0.1:
+    resolution:
+      {
+        integrity: sha512-dQK2FUMQtowVP00mtIksrlZhdFXQZPC+taih1q4CvPZ5vqdxR/LKBaFg0oAfzd1GlHZXXSPdQfzQnt+ViGvEIQ==,
+      }
+    dependencies:
+      pako: 1.0.11
     dev: false
 
   /@peculiar/asn1-schema@2.9.4:
@@ -11229,6 +11296,13 @@ packages:
     dependencies:
       p-limit: 3.1.0
 
+  /pako@1.0.11:
+    resolution:
+      {
+        integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==,
+      }
+    dev: false
+
   /pako@2.1.0:
     resolution:
       {
@@ -11334,6 +11408,18 @@ packages:
         integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==,
       }
     dev: true
+
+  /pdf-lib@1.17.1:
+    resolution:
+      {
+        integrity: sha512-V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw==,
+      }
+    dependencies:
+      '@pdf-lib/standard-fonts': 1.0.0
+      '@pdf-lib/upng': 1.0.1
+      pako: 1.0.11
+      tslib: 1.14.1
+    dev: false
 
   /pe-library@0.4.1:
     resolution:
@@ -12529,7 +12615,7 @@ packages:
         integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==,
       }
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     dev: true
 
   /safe-array-concat@1.1.3:
@@ -13866,6 +13952,13 @@ packages:
       minimist: 1.2.8
       strip-bom: 3.0.0
     dev: true
+
+  /tslib@1.14.1:
+    resolution:
+      {
+        integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==,
+      }
+    dev: false
 
   /tslib@2.8.1:
     resolution:

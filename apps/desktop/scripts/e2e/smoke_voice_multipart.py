@@ -75,6 +75,11 @@ def exercise(origin, audio_path, db_path, token):
 
     for headers in ({}, {"X-VoiceInvoice-Desktop": "invalid"}):
         denied(Request(origin + "/api/voice/process", data=b"", headers=headers), 401)
+        denied(Request(origin + "/api/agents", headers=headers), 401)
+    denied(Request(origin + "/api/agents", data=b'{"type":"grant"}',
+                   headers={**auth, "Content-Type": "application/json"}), 400)
+    denied(Request(origin + "/api/agents", data=b'{"type":"stop","enabled":true}',
+                   headers={**auth, "Origin": "https://example.invalid", "Content-Type": "application/json"}), 403)
     denied(Request(origin + "/api/invoices/save", data=b"",
                    headers={**auth, "Origin": "https://example.invalid"}), 403)
     result = subprocess.check_output(["curl", "--noproxy", "*", "--fail", "--silent", "--show-error",
@@ -148,6 +153,7 @@ def check_mcp(origin, db, token, invoice_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--with-mcp", action="store_true", help="Check both directions with the built MCP server")
+    parser.add_argument("--export-dir", type=Path, help="Check the control center and download synthetic files with Playwright")
     args = parser.parse_args()
     entry = DESKTOP / ".next/standalone/apps/desktop/server.js"
     if not entry.is_file():
@@ -187,6 +193,10 @@ def main():
                 invoice_id = exercise(origin, audio, db, token)
                 if args.with_mcp:
                     check_mcp(origin, db, token, invoice_id)
+                if args.export_dir:
+                    args.export_dir.mkdir(exist_ok=True, parents=True)
+                    subprocess.run(["node", str(Path(__file__).with_name("smoke_einvoice.mjs")),
+                                    origin, invoice_id, str(args.export_dir)], env=env, check=True, timeout=90)
             finally:
                 child.terminate()
                 child.wait(timeout=10)

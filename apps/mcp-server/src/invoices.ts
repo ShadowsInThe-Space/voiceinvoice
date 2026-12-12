@@ -1,3 +1,4 @@
+import { AgentControl } from '@voiceinvoice/agent-control';
 import { createHash } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -24,6 +25,7 @@ export function fingerprint(...parts: unknown[]): string {
 
 /** One operator-selected desktop profile per process. No tool accepts database paths. */
 export class DesktopInvoices {
+  readonly control: AgentControl;
   private readonly db: PrismaClient;
 
   /**
@@ -35,6 +37,7 @@ export class DesktopInvoices {
     const path = realpathSync(file);
     if (/[?#]/.test(path) || !statSync(path).isFile()) throw new Error('Invalid database path');
     this.db = new PrismaClient({ datasourceUrl: 'file:' + path, log: [] });
+    this.control = new AgentControl(this.db);
   }
 
   /** Release the connection pool on shutdown. */

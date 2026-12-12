@@ -307,3 +307,12 @@ describe('multipart voice invoice', () => {
     }
   });
 });
+
+vi.mock('@/lib/server/agents', () => ({
+  voiceAgent: {},
+  chatAgent: {},
+  control: {
+    available: async () => ['chat'],
+    run: (_agent: unknown, _scope: string, _name: string, run: () => Promise<unknown>) => run(),
+  },
+}));

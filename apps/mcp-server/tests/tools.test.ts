@@ -163,3 +163,30 @@ it('rolls back all rows on a failed item write and hides database errors', async
   expect(() => new DesktopInvoices('relative.db')).toThrow();
   expect(() => new DesktopInvoices(dir)).toThrow();
 });
+
+it('enforces another connection’s decisions on a live session, bound to the exact draft', async () => {
+  const { AgentControl } = await import('@voiceinvoice/agent-control');
+  const desktop = new AgentControl(db);
+  await db.$executeRaw`DROP TRIGGER IF EXISTS reject_test_item`;
+  const args = { ...draft, requestId: randomUUID() };
+  const send = (input = args) => call('invoice_create_draft', input);
+  const count = await db.invoice.count();
+  try {
+    await desktop.update({ type: 'review', enabled: true });
+    expect((await send()).content).toEqual([{ type: 'text', text: 'APPROVAL_REQUIRED' }]);
+    const state = await desktop.snapshot();
+    expect(JSON.stringify(state)).not.toMatch(/Testfalter|demo-1|Beratung/);
+    expect(state.requests[0]).toMatchObject({ total: '5379.92', count: 2 });
+    await desktop.update({ type: 'decide', id: state.requests[0].id, approve: true });
+    expect((await send({ ...args, customerId: 'demo-2' })).isError).toBe(true);
+    expect(await db.invoice.count()).toBe(count);
+    expect((await send()).structuredContent).toMatchObject({ requiresReview: true });
+    expect((await send()).isError).toBe(true);
+    await desktop.update({ type: 'stop', enabled: true });
+    expect((await client.listTools()).tools).toEqual([]);
+    expect((await call('customer_search', { name: 'Testfalter GmbH' })).isError).toBe(true);
+  } finally {
+    await desktop.update({ type: 'stop', enabled: false });
+    await desktop.update({ type: 'review', enabled: false });
+  }
+});
