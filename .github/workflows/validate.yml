@@ -27,8 +27,9 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm audit --prod --audit-level high
+      - run: pnpm audit --audit-level high
       - run: pnpm ci:validate
+      - run: node apps/desktop/scripts/e2e/test_package_data.mjs
       - name: Verify the voice and MCP flows against one temporary desktop profile
         run: |
           sudo apt-get update
