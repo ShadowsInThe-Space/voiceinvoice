@@ -161,7 +161,7 @@ export async function registerSyncRoutes(server: FastifyInstance): Promise<void>
    * POST /api/sync/encrypted
    *
    * Stores an encrypted document blob. Server never decrypts the content.
-   * Uses tenant_id from header for RLS isolation.
+   * Requires the tenant derived from the validated license.
    */
   server.post(
     '/api/sync/encrypted',
@@ -169,13 +169,16 @@ export async function registerSyncRoutes(server: FastifyInstance): Promise<void>
       preHandler: createLicenseAuthHook(),
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const tenantId = request.headers['x-tenant-id'] as string | undefined;
-
-      if (!tenantId) {
+      const tenantId = (request as FastifyRequest & { license: LicenseTokenPayload }).license
+        .tenantId;
+      if (!request.headers['x-tenant-id']) {
         return reply.status(400).send({
           error: 'Missing x-tenant-id header',
           statusCode: 400,
         });
+      }
+      if (request.headers['x-tenant-id'] !== tenantId) {
+        return reply.status(403).send({ error: 'Invalid sync tenant', statusCode: 403 });
       }
 
       const parseResult = encryptedSyncSchema.safeParse(request.body);
@@ -228,13 +231,16 @@ export async function registerSyncRoutes(server: FastifyInstance): Promise<void>
       preHandler: createLicenseAuthHook(),
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const tenantId = request.headers['x-tenant-id'] as string | undefined;
-
-      if (!tenantId) {
+      const tenantId = (request as FastifyRequest & { license: LicenseTokenPayload }).license
+        .tenantId;
+      if (!request.headers['x-tenant-id']) {
         return reply.status(400).send({
           error: 'Missing x-tenant-id header',
           statusCode: 400,
         });
+      }
+      if (request.headers['x-tenant-id'] !== tenantId) {
+        return reply.status(403).send({ error: 'Invalid sync tenant', statusCode: 403 });
       }
 
       const parseResult = encryptedPullSchema.safeParse(request.query);

@@ -7,6 +7,7 @@
  */
 
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { deriveTenantId } from '@voiceinvoice/encryption-layer';
 import { z } from 'zod';
 import { validateLicense, LicenseTokenPayload } from '../services/license-service';
 
@@ -98,7 +99,9 @@ export function createLicenseAuthHook(): (
   reply: FastifyReply
 ) => Promise<unknown> {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    const licenseKey = request.headers['x-license-key'] as string;
+    const key = request.headers['x-license-key'];
+    const bearer = request.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    const licenseKey = typeof key === 'string' ? key : bearer;
 
     if (!licenseKey) {
       return reply.status(401).send({
@@ -120,7 +123,7 @@ export function createLicenseAuthHook(): (
       // Attach license details to request
       const licensePayload: LicenseTokenPayload = {
         licenseKey,
-        tenantId: licenseKey,
+        tenantId: deriveTenantId(licenseKey),
         ...result.details!,
       };
 
