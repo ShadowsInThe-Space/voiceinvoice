@@ -53,7 +53,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 8
+          version: 8.15.0
 
       - name: Get pnpm store directory
         shell: bash
@@ -71,8 +71,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate Prisma clients
+        run: pnpm db:generate
+
       - name: Build shared packages
-        run: pnpm build --filter=@voiceinvoice/shared-types --filter=@voiceinvoice/privacy-engine --filter=@voiceinvoice/database --filter=@voiceinvoice/ai-orchestrator
+        run: pnpm build --filter="./packages/*"
 
       # Linux-specific: Install additional dependencies
       - name: Install Linux dependencies
@@ -80,11 +83,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-0 libnotify-dev libnss3 libxss1 libasound2t64
-
-      # Generate Prisma client (required for electron build)
-      - name: Generate Prisma client
-        working-directory: apps/desktop
-        run: pnpm exec prisma generate
 
       # Build Electron main process
       - name: Build Electron

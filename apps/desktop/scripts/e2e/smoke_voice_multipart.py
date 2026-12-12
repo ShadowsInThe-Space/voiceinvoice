@@ -80,6 +80,16 @@ def exercise(origin, audio_path, db_path, token):
                                       "-H", f"X-VoiceInvoice-Desktop: {token}",
                                       "-F", f"audio=@{audio_path};type=audio/webm",
                                       origin + "/api/voice/process"])
+    # The explicitly unconfigured document route must keep the attachment in the test profile.
+    document = json.loads(subprocess.check_output([
+        "curl", "--noproxy", "*", "--fail", "--silent", "--show-error",
+        "-H", f"X-VoiceInvoice-Desktop: {token}", "-F", "file=@-;filename=demo.txt;type=text/plain",
+        origin + "/api/documents/upload"
+    ], input=b"synthetic document"))
+    stored = db_path.parent / "documents" / (document["documentId"] + ".txt")
+    assert document["success"] and document["n8nResponse"] is None
+    assert stored.read_bytes() == b"synthetic document"
+
     draft = json.loads(result)
     invoice = draft["invoice"]
     assert draft["success"] and "[EMAIL]" in draft["transcription"]
@@ -130,7 +140,8 @@ def main():
         with ThreadingHTTPServer(("127.0.0.1", 0), model_fixture(audio.read_bytes())) as models:
             Thread(target=models.serve_forever, daemon=True).start()
             token = secrets.token_hex(32)
-            env = {**os.environ, "VOICEINVOICE_DESKTOP_TOKEN": token, "DATABASE_URL": "file:" + db.as_posix(), "VOICE_STT_PROVIDER": "neobox",
+            env = {**os.environ, "VOICEINVOICE_DESKTOP_TOKEN": token,
+                   "VOICEINVOICE_DATA_DIR": temp, "N8N_INGEST_WEBHOOK": "", "DATABASE_URL": "file:" + db.as_posix(), "VOICE_STT_PROVIDER": "neobox",
                    "NEOBOX_BASE_URL": f"http://127.0.0.1:{models.server_port}/v1",
                    "NEOBOX_STT_BASE_URL": "", "NEOBOX_API_KEY": "", "VOICE_VERTEX_GEMINI_MODEL": "",
                    "NEOBOX_STT_MODEL": "fixture-speech", "NEOBOX_TEXT_MODEL": "fixture-text",

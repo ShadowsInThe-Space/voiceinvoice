@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "package:quick": "electron-builder --dir --config.compression=store",
+    "db:generate": "prisma generate",
     "db:seed": "tsx prisma/seed.ts",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",

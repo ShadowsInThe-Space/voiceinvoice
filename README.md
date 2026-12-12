@@ -55,19 +55,21 @@ Im Paket erzeugt Electron bei jedem Start einen zufälligen API-Schlüssel. Nur 
 
 ```bash
 pnpm install
-cp .env.example .env        # API-Keys eintragen
 pnpm db:generate
-pnpm db:migrate
-pnpm dev                    # Desktop + Proxy-Server
+pnpm build --filter="./packages/*"
+# In apps/desktop/.env die lokale DATABASE_URL und die Neobox-Werte setzen.
+pnpm --filter @voiceinvoice/desktop db:push
+pnpm --filter @voiceinvoice/desktop dev
 
-pnpm test                   # Tests
-pnpm typecheck              # TypeScript
+pnpm ci:validate            # Prisma, Lint, Typecheck, Tests mit Coverage, Build
 pnpm --filter @voiceinvoice/desktop build:electron   # Release-Build
 ```
 
 ## Status
 
-**Production Beta.** MVP abgeschlossen — Voice-Pipeline, Verschlüsselung, Sync und Lizenzierung laufen; der autonome Telefon-Agent ist vorbereitet, aber nicht aktiviert. Weitere Details in `docs/`.
+Der Sprachablauf lässt sich nach dem Build mit `python3 apps/desktop/scripts/e2e/smoke_voice_multipart.py` prüfen. Der Test benötigt Python 3.10+, curl und ffmpeg mit flite und libopus. Für den verpackten Linux-Desktop gibt es zusätzlich `python3 -B apps/desktop/scripts/e2e/smoke_voice_electron.py /pfad/zu/linux-unpacked/voiceinvoice-enterprise` mit Python Playwright. Beide verwenden synthetische Daten und lokale Testdienste.
+
+Der Desktop-IPC-Sync bleibt bis zur Anbindung einer authentifizierten Sitzung inaktiv. Die Speicherung verschlüsselter Dokumente im Proxy ist derzeit flüchtig. Der autonome Telefon-Agent ist nicht aktiviert. Die Serverrouten für Dokumente und Workflows benötigen für eine Weiterleitung explizite HTTPS-Webhooks aus der Prozessumgebung (siehe `.env.example`).
 
 ## Lizenz
 
