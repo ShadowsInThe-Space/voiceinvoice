@@ -69,7 +69,12 @@ export interface UseSpeechSynthesisReturn {
   voiceName: string;
 }
 
-export function useSpeechSynthesis(): UseSpeechSynthesisReturn {
+/**
+ *
+ * @param root0
+ * @param root0.localOnly
+ */
+export function useSpeechSynthesis({ localOnly = false } = {}): UseSpeechSynthesisReturn {
   const [speaking, setSpeaking] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,7 +193,13 @@ export function useSpeechSynthesis(): UseSpeechSynthesisReturn {
 
         // Try to find German voice
         const voices = window.speechSynthesis.getVoices();
-        const germanVoice = voices.find((v) => v.lang.startsWith('de'));
+        const germanVoice = voices.find(
+          (v) => v.lang.startsWith('de') && (!localOnly || v.localService)
+        );
+        if (localOnly && !germanVoice) {
+          resolve(false);
+          return;
+        }
         if (germanVoice) {
           utterance.voice = germanVoice;
         }
@@ -206,7 +217,7 @@ export function useSpeechSynthesis(): UseSpeechSynthesisReturn {
         window.speechSynthesis.speak(utterance);
       });
     },
-    [speakingRate]
+    [speakingRate, localOnly]
   );
 
   /**
@@ -224,7 +235,7 @@ export function useSpeechSynthesis(): UseSpeechSynthesisReturn {
         let success = false;
 
         // Try Google TTS first (if enabled)
-        if (useGoogleTTS) {
+        if (!localOnly && useGoogleTTS) {
           try {
             console.log('[useSpeechSynthesis] Attempting Google Cloud TTS...');
             success = await speakWithGoogleTTS(text);
@@ -257,7 +268,7 @@ export function useSpeechSynthesis(): UseSpeechSynthesisReturn {
         setLoading(false);
       }
     },
-    [useGoogleTTS, speakWithGoogleTTS, speakWithWebSpeech]
+    [localOnly, useGoogleTTS, speakWithGoogleTTS, speakWithWebSpeech]
   );
 
   /**

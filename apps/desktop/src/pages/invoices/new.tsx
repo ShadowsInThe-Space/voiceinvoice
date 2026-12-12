@@ -21,6 +21,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis';
+import { provisionalInvoiceNumber } from '../../lib/pipeline/invoice-amounts';
 import { PDFExporter } from '../../lib/export/pdf-exporter';
 
 /**
@@ -138,7 +139,7 @@ function formatCurrency(amount: number): string {
  */
 export default function NewInvoicePage(): React.ReactElement {
   const router = useRouter();
-  const { speak } = useSpeechSynthesis();
+  const { speak } = useSpeechSynthesis({ localOnly: true });
 
   // Processing state
   const [processingState, setProcessingState] = useState<
@@ -561,15 +562,6 @@ export default function NewInvoicePage(): React.ReactElement {
   }, [manualForm.items, manualForm.taxRate]);
 
   /**
-   * Generiert eine Rechnungsnummer.
-   */
-  const generateInvoiceNumber = useCallback(() => {
-    const year = new Date().getFullYear();
-    const random = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
-    return `RE-${year}-${random}`;
-  }, []);
-
-  /**
    * Handler fuer das Erstellen der Rechnung aus der manuellen Eingabe.
    */
   const handleManualSubmit = useCallback(() => {
@@ -578,7 +570,7 @@ export default function NewInvoicePage(): React.ReactElement {
 
     const newInvoice: Invoice = {
       id: 'inv-new-' + Date.now(),
-      number: manualForm.invoiceNumber || generateInvoiceNumber(),
+      number: manualForm.invoiceNumber || provisionalInvoiceNumber(),
       customerId: 'c-manual',
       customer: {
         id: 'c-manual',
@@ -624,7 +616,7 @@ export default function NewInvoicePage(): React.ReactElement {
     speak(
       `Rechnung für ${manualForm.customerName} mit ${manualForm.items.length} Positionen über ${formatCurrency(manualTotals.total)} erstellt.`
     );
-  }, [manualForm, manualTotals, isEditing, speak, generateInvoiceNumber]);
+  }, [manualForm, manualTotals, isEditing, speak]);
 
   /**
    * Wechselt zwischen Sprach- und manuellem Modus.

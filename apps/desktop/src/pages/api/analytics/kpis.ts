@@ -8,9 +8,7 @@
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { PrismaClient } from '@/generated/prisma';
-
-const prisma = new PrismaClient();
+import { prisma } from '@/lib/server/prisma';
 
 /**
  * KPI data structure for dashboard.
@@ -99,8 +97,8 @@ export default async function handler(
 
     // Calculate invoice statistics
     const paidInvoices = invoices.filter((inv) => inv.status === 'PAID');
-    const pendingInvoices = invoices.filter((inv) =>
-      inv.status === 'PENDING' || inv.status === 'SENT' || inv.status === 'DRAFT'
+    const pendingInvoices = invoices.filter(
+      (inv) => inv.status === 'PENDING' || inv.status === 'SENT' || inv.status === 'DRAFT'
     );
     const overdueInvoices = invoices.filter((inv) => {
       if (inv.status === 'PAID') return false;
@@ -110,15 +108,13 @@ export default async function handler(
     });
 
     // Calculate total revenue (from paid invoices)
-    const totalRevenue = paidInvoices.reduce(
-      (sum, inv) => sum + (inv.total || 0),
-      0
-    );
+    const totalRevenue = paidInvoices.reduce((sum, inv) => sum + (inv.total || 0), 0);
 
     // Calculate average invoice value
-    const averageInvoiceValue = invoices.length > 0
-      ? invoices.reduce((sum, inv) => sum + (inv.total || 0), 0) / invoices.length
-      : 0;
+    const averageInvoiceValue =
+      invoices.length > 0
+        ? invoices.reduce((sum, inv) => sum + (inv.total || 0), 0) / invoices.length
+        : 0;
 
     // Calculate active customers (customers with invoices)
     const activeCustomerIds = new Set(invoices.map((inv) => inv.customerId));
@@ -127,9 +123,7 @@ export default async function handler(
     // Calculate new customers (last 30 days)
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    const newCustomers = customers.filter(
-      (c) => new Date(c.createdAt) >= thirtyDaysAgo
-    ).length;
+    const newCustomers = customers.filter((c) => new Date(c.createdAt) >= thirtyDaysAgo).length;
 
     // Calculate revenue trend (compare this month to last month)
     const now = new Date();
@@ -148,9 +142,10 @@ export default async function handler(
       })
       .reduce((sum, inv) => sum + (inv.total || 0), 0);
 
-    const revenueTrend = lastMonthRevenue > 0
-      ? Math.round(((thisMonthRevenue - lastMonthRevenue) / lastMonthRevenue) * 100)
-      : 0;
+    const revenueTrend =
+      lastMonthRevenue > 0
+        ? Math.round(((thisMonthRevenue - lastMonthRevenue) / lastMonthRevenue) * 100)
+        : 0;
 
     // Calculate top customer by revenue
     const customerRevenue = new Map<string, { name: string; revenue: number }>();

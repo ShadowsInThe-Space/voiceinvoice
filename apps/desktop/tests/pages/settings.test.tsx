@@ -261,14 +261,15 @@ describe('Settings Page', () => {
       });
     });
 
-    it('should validate API key is not empty when saving', async () => {
+    it('saves local preferences without a Google key', async () => {
       const user = userEvent.setup();
       render(<SettingsPage />);
 
       const saveButton = screen.getByRole('button', { name: /speichern/i });
       await user.click(saveButton);
 
-      expect(screen.getByText(/api key ist erforderlich/i)).toBeInTheDocument();
+      expect(await screen.findByText(/einstellungen gespeichert/i)).toBeInTheDocument();
+      expect(localStorage.getItem('voiceinvoice_google_api_key')).toBeNull();
     });
   });
 

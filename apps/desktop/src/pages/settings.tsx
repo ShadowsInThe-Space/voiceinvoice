@@ -109,14 +109,10 @@ export default function SettingsPage(): React.ReactElement {
    * @returns {boolean} `true`, wenn das Formular gueltig ist, sonst `false`.
    */
   const validateForm = useCallback((): boolean => {
-    if (!apiKey.trim()) {
-      setErrorMessage('API Key ist erforderlich');
-      return false;
-    }
     if (!validateWebhooks()) return false;
     setErrorMessage('');
     return true;
-  }, [apiKey, validateWebhooks]);
+  }, [validateWebhooks]);
 
   /**
    * Speichert die Einstellungen in `localStorage`.
@@ -135,7 +131,8 @@ export default function SettingsPage(): React.ReactElement {
       setIsSaving(true);
 
       try {
-        localStorage.setItem(STORAGE_KEYS.apiKey, apiKey);
+        if (apiKey.trim()) localStorage.setItem(STORAGE_KEYS.apiKey, apiKey);
+        else localStorage.removeItem(STORAGE_KEYS.apiKey);
         localStorage.setItem(STORAGE_KEYS.locale, locale);
         localStorage.setItem(STORAGE_KEYS.ttsVoice, ttsVoice);
         localStorage.setItem(STORAGE_KEYS.ttsRate, ttsRate.toString());
@@ -250,7 +247,7 @@ export default function SettingsPage(): React.ReactElement {
                 </p>
               )}
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Ihr API-Schluessel fuer Google Gemini und Cloud TTS
+                Optional. Die lokale Rechnungsverarbeitung benötigt keinen Google-Schlüssel.
               </p>
             </div>
           </div>

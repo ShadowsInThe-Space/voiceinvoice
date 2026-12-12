@@ -9,14 +9,14 @@
 
 import { ipcMain, BrowserWindow } from 'electron';
 import { SyncQueue, SyncEngine, ConflictResolver } from '../../src/lib/sync';
-import type { SyncStatus, SyncStats, SyncEntityType } from '../../src/lib/sync';
+import type { SyncStatus, SyncStats, SyncApiClient } from '../../src/lib/sync';
 
 /**
  * Sync service singleton.
  */
 let syncQueue: SyncQueue | null = null;
 let syncEngine: SyncEngine | null = null;
-let isOnline = true;
+let isOnline = false;
 
 /**
  * Sync status for IPC.
@@ -33,8 +33,12 @@ export interface SyncStatusResult {
  * Initialize the sync service.
  *
  * @param tenantId - The tenant ID for multi-tenant sync
+ * @param apiClient - Authenticated client for this tenant
  */
-export function initSyncService(tenantId: string): void {
+export function initSyncService(tenantId: string, apiClient: SyncApiClient): void {
+  if (!tenantId.trim() || tenantId === 'default-tenant' || !apiClient) {
+    throw new Error('Authenticated sync context required');
+  }
   if (syncQueue) {
     console.log('[Sync] Service already initialized');
     return;
@@ -46,32 +50,11 @@ export function initSyncService(tenantId: string): void {
   // Initialize conflict resolver with last-write-wins strategy
   const resolver = new ConflictResolver({ strategy: 'LAST_WRITE_WINS' });
 
-  // Create mock API client for MVP (actual implementation would connect to proxy server)
-  const mockApiClient = {
-    push: async (): Promise<{ success: boolean; serverData?: Record<string, unknown> }> => ({
-      success: true,
-    }),
-    pull: async (): Promise<{
-      data: Array<{
-        entityType: SyncEntityType;
-        entityId: string;
-        operation: 'CREATE' | 'UPDATE' | 'DELETE';
-        data: Record<string, unknown>;
-        serverVersion?: number;
-      }>;
-      lastSyncTimestamp: number;
-    }> => ({
-      data: [],
-      lastSyncTimestamp: Date.now(),
-    }),
-    checkConnection: async (): Promise<boolean> => isOnline,
-  };
-
   // Initialize sync engine
   syncEngine = new SyncEngine({
     queue: syncQueue,
     resolver,
-    apiClient: mockApiClient,
+    apiClient,
     tenantId,
   });
 
@@ -85,12 +68,11 @@ export function initSyncService(tenantId: string): void {
     notifyRenderer('sync:completed', result);
   });
 
-  syncEngine.onError((error) => {
-    console.error('[Sync] Error:', error);
-    notifyRenderer('sync:error', { message: error.message });
+  syncEngine.onError(() => {
+    notifyRenderer('sync:error', { message: 'Sync failed' });
   });
 
-  console.log('[Sync] Service initialized for tenant:', tenantId);
+  console.log('[Sync] Service initialized');
 }
 
 /**
@@ -118,7 +100,7 @@ export function registerSyncHandlers(): void {
   ipcMain.handle('sync:getStatus', async (): Promise<SyncStatusResult> => {
     if (!syncEngine || !syncQueue) {
       return {
-        isOnline: true,
+        isOnline: false,
         status: 'IDLE',
         pendingChanges: 0,
         lastSyncAt: null,
@@ -232,6 +214,7 @@ export function cleanupSyncService(): void {
     syncEngine.stop();
     syncEngine = null;
   }
+  isOnline = false;
   syncQueue = null;
   console.log('[Sync] Service cleaned up');
 }

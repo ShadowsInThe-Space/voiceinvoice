@@ -54,11 +54,14 @@ export class HttpSyncApiClient implements SyncApiClient {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          entityType: entry.entityType,
-          entityId: entry.entityId,
-          operation: entry.operation,
-          data: entry.data,
-          timestamp: entry.timestamp,
+          entry: {
+            id: entry.id,
+            entityType: entry.entityType,
+            entityId: entry.entityId,
+            operation: entry.operation,
+            data: entry.data,
+            timestamp: entry.timestamp,
+          },
         }),
       });
 
@@ -113,8 +116,8 @@ export class HttpSyncApiClient implements SyncApiClient {
 
     const result = await response.json();
     return {
-      data: result.changes,
-      lastSyncTimestamp: result.timestamp,
+      data: result.data ?? result.changes,
+      lastSyncTimestamp: result.lastSyncTimestamp ?? result.timestamp,
     };
   }
 
@@ -158,6 +161,7 @@ export class HttpSyncApiClient implements SyncApiClient {
     try {
       const response = await fetch(`${this.baseUrl}${endpoint}`, {
         ...init,
+        redirect: 'error',
         headers,
         signal: controller.signal,
       });

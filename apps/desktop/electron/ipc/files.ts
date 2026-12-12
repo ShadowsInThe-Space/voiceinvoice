@@ -25,9 +25,9 @@ export function registerFileHandlers(_context: IpcHandlerContext): void {
           return false;
         }
 
-        // Check if content is base64 (for binary files like PDFs)
-        // Base64 strings only contain A-Z, a-z, 0-9, +, /, and = padding
-        const isBase64 = /^[A-Za-z0-9+/=]+$/.test(content) && content.length > 100;
+        // The PDF exporter supplies a base64-encoded PDF. Text exports keep their encoding.
+        const isBase64 =
+          defaultFilename.toLowerCase().endsWith('.pdf') && content.startsWith('JVBERi0');
 
         if (isBase64) {
           // Decode base64 to binary buffer

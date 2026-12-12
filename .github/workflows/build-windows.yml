@@ -51,13 +51,6 @@ jobs:
       - name: Build shared packages
         run: pnpm build --filter="./packages/*"
 
-      - name: Setup database
-        working-directory: apps/desktop
-        run: |
-          mkdir -p prisma/data
-          pnpm exec prisma db push --skip-generate
-          pnpm exec tsx prisma/seed.ts
-
       - name: Build Electron main process
         working-directory: apps/desktop
         run: node scripts/build-electron.mjs
@@ -68,7 +61,9 @@ jobs:
 
       - name: Prepare standalone
         working-directory: apps/desktop
-        run: node scripts/prepare-standalone.mjs
+        run: |
+          node scripts/e2e/test_package_data.mjs
+          node scripts/prepare-standalone.mjs
 
       - name: Build Windows installer
         working-directory: apps/desktop
