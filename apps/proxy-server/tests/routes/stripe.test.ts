@@ -6,7 +6,8 @@
  * @module tests/routes/stripe
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as stripeService from '../../src/services/stripe-service';
 import { buildServer } from '../../src/server';
 import type { FastifyInstance } from 'fastify';
 
@@ -228,15 +229,16 @@ describe('Stripe Routes', () => {
 
   describe('GET /api/stripe/session/:sessionId', () => {
     it('should return 400 for non-existent session', async () => {
-      const originalKey = process.env.STRIPE_SECRET_KEY;
-      process.env.STRIPE_SECRET_KEY = 'sk_test_xxx';
+      const checkout = vi
+        .spyOn(stripeService, 'processCompletedCheckout')
+        .mockRejectedValue(new Error('Unknown fixture session'));
 
       const response = await server.inject({
         method: 'GET',
         url: '/api/stripe/session/cs_test_invalid',
       });
 
-      process.env.STRIPE_SECRET_KEY = originalKey;
+      checkout.mockRestore();
 
       // Should return 400 because session doesn't exist
       expect(response.statusCode).toBe(400);

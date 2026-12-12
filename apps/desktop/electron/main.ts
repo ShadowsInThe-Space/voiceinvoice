@@ -11,28 +11,12 @@
  * @module electron/main
  */
 
-import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import * as path from 'path';
-import * as fs from 'fs';
 import { createWindowConfig } from './window-manager';
-import {
-  createInvoiceHandler,
-  getCustomersHandler,
-  getSettingsHandler,
-  updateSettingsHandler,
-  type IpcHandlerContext,
-} from './ipc/handlers';
-import { saveRecording, listRecordings, deleteRecording } from './ipc/voice-handlers';
-import {
-  getWorkflowKPIsHandler,
-  getExecutionStatsHandler,
-  getDailyCountsHandler,
-  getSuccessRatesHandler,
-  getErrorBreakdownHandler,
-  getRecentExecutionsHandler,
-  getTimelineInvoicesHandler,
-  getTopCustomersHandler,
-} from './ipc/analytics-handlers';
+import { ServerManager } from './server-manager';
+import { context } from './context';
+import { registerIpcHandlers } from './ipc';
 import { PrismaClient } from '../src/generated/prisma';
 import {
   selectCsvFilesHandler,
@@ -45,7 +29,7 @@ import {
   BankingIpcContext,
 } from './ipc/banking-handlers';
 import { BankingService } from '../src/lib/banking/banking-service';
-import { registerSyncHandlers, initSyncService, cleanupSyncService } from './ipc/sync-handlers';
+import { registerSyncHandlers, cleanupSyncService } from './ipc/sync-handlers';
 
 /**
  * Main application window reference.
@@ -67,7 +51,11 @@ export function getMainWindow(): BrowserWindow | null {
 /**
  * Whether the app is running in development mode.
  */
-const isDev = process.env.NODE_ENV === 'development';
+const isDev = !app.isPackaged && process.env.NODE_ENV === 'development';
+const server = new ServerManager();
+const rendererUrl = isDev
+  ? (process.env.ELECTRON_DEV_URL ?? 'http://localhost:3002')
+  : server.origin;
 
 /**
  * Path to the preload script.
@@ -106,48 +94,12 @@ function createMainWindow(): BrowserWindow {
     mainWindow = null;
   });
 
-  // Load the appropriate URL
-  if (isDev) {
-    // Development: Load from Next.js dev server
-    const devServerUrl = process.env.ELECTRON_DEV_URL ?? 'http://localhost:3002';
-    win.loadURL(devServerUrl);
-
-    // Open DevTools in development
-    win.webContents.openDevTools();
-  } else {
-    // Production: Load from exported Next.js build
-    const indexPath = path.join(__dirname, '..', 'out', 'index.html');
-    win.loadFile(indexPath);
-  }
+  if (!isDev) server.authorize(win.webContents);
+  void win.loadURL(rendererUrl);
+  if (isDev) win.webContents.openDevTools();
 
   return win;
 }
-
-// Mock Database Implementation for UI Demo
-// In a real app, this would import @voiceinvoice/database
-const databaseOperations = {
-  createInvoice: async (data: unknown) => {
-    console.log('Mock DB: createInvoice', data);
-    return { id: 'mock-id', ...(data as object) };
-  },
-  getCustomers: async () => {
-    return [
-      { id: 'c1', companyName: 'Acme Corp', type: 'CUSTOMER' },
-      { id: 'c2', companyName: 'Globex', type: 'SUPPLIER' },
-    ];
-  },
-  getSettings: async () => {
-    return { privacyMode: 'STRICT', n8nEnabled: false };
-  },
-  updateSettings: async (data: unknown) => {
-    console.log('Mock DB: updateSettings', data);
-    return data;
-  },
-};
-
-const context: IpcHandlerContext = {
-  database: databaseOperations,
-};
 
 /**
  * Banking context for IPC handlers.
@@ -172,34 +124,7 @@ function getBankingContext(): BankingIpcContext {
 
 // Setup handlers
 function setupHandlers(): void {
-  // Invoice handlers
-  ipcMain.handle('invoice:create', (_event, data) => createInvoiceHandler(context, data));
-  ipcMain.handle('customer:list', () => getCustomersHandler(context));
-
-  // Settings handlers
-  ipcMain.handle('settings:get', () => getSettingsHandler(context));
-  ipcMain.handle('settings:update', (_event, data) => updateSettingsHandler(context, data));
-
-  // Voice handlers
-  ipcMain.handle('voice:save-recording', (_event, audioData, duration, mimeType) =>
-    saveRecording(audioData, duration, mimeType)
-  );
-  ipcMain.handle('voice:list-recordings', () => listRecordings());
-  ipcMain.handle('voice:delete-recording', (_event, filePath) => deleteRecording(filePath));
-
-  // Analytics handlers
-  ipcMain.handle('analytics:getKPIs', () => getWorkflowKPIsHandler());
-  ipcMain.handle('analytics:getStats', (_event, startDate, endDate, workflowIntent) =>
-    getExecutionStatsHandler(startDate, endDate, workflowIntent)
-  );
-  ipcMain.handle('analytics:getDailyCounts', (_event, days) => getDailyCountsHandler(days));
-  ipcMain.handle('analytics:getSuccessRates', () => getSuccessRatesHandler());
-  ipcMain.handle('analytics:getErrorBreakdown', () => getErrorBreakdownHandler());
-  ipcMain.handle('analytics:getRecentExecutions', (_event, limit, workflowIntent) =>
-    getRecentExecutionsHandler(limit, workflowIntent)
-  );
-  ipcMain.handle('analytics:getTimelineInvoices', () => getTimelineInvoicesHandler());
-  ipcMain.handle('analytics:getTopCustomers', (_event, limit) => getTopCustomersHandler(limit));
+  registerIpcHandlers(context);
 
   // Banking handlers
   ipcMain.handle('banking:selectCsvFiles', () => selectCsvFilesHandler());
@@ -220,51 +145,31 @@ function setupHandlers(): void {
     confirmMatchHandler(getBankingContext(), transactionId, invoiceId, confidence)
   );
 
-  // File handlers
-  ipcMain.handle(
-    'file:saveFile',
-    async (
-      _event,
-      content: string,
-      defaultFilename: string,
-      filters: { name: string; extensions: string[] }[]
-    ) => {
-      try {
-        const result = await dialog.showSaveDialog({
-          defaultPath: defaultFilename,
-          filters: filters,
-        });
-
-        if (result.canceled || !result.filePath) {
-          return false;
-        }
-
-        fs.writeFileSync(result.filePath, content, 'utf-8');
-        return true;
-      } catch (error) {
-        console.error('Error saving file:', error);
-        return false;
-      }
-    }
-  );
-
   // Sync handlers (offline-first synchronization)
   registerSyncHandlers();
-  // Initialize sync service with default tenant ID (will be updated on login)
-  initSyncService('default-tenant');
+  // Sync remains offline until an authenticated tenant and client are available.
 }
 
 // App lifecycle
-app.whenReady().then(() => {
-  setupHandlers();
-  mainWindow = createMainWindow();
+app
+  .whenReady()
+  .then(async () => {
+    if (!isDev) await server.start();
+    setupHandlers();
+    mainWindow = createMainWindow();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow();
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        mainWindow = createMainWindow();
+      }
+    });
+  })
+  .catch(() => {
+    console.error('[Desktop] Failed to initialize application');
+    app.quit();
   });
-});
+
+app.on('before-quit', () => server.stop());
 
 app.on('window-all-closed', () => {
   cleanupSyncService();
@@ -275,12 +180,13 @@ app.on('window-all-closed', () => {
 
 // Security: Disable navigation to external URLs
 app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', (event, url) => {
     const parsedUrl = new URL(url);
-    const isAllowed = parsedUrl.origin === 'http://localhost:3002' || url.startsWith('file://');
+    const isAllowed = parsedUrl.origin === new URL(rendererUrl).origin;
 
     if (!isAllowed) {
-      console.warn('[Security] Blocked navigation to:', url);
+      console.warn('[Security] Blocked external navigation');
       event.preventDefault();
     }
   });
