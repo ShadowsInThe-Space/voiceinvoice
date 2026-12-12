@@ -7,11 +7,11 @@
  * @module api/chat/rag-mock
  */
 
+import { control, chatAgent } from '@/lib/server/agents';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { GoogleGenerativeAI } from '@google/generative-ai';
-import { PrismaClient, Invoice, Customer } from '@/generated/prisma';
-
-const prisma = new PrismaClient();
+import { completeOnNeobox } from '@/lib/server/neobox';
+import type { Invoice, Customer } from '@/generated/prisma';
+import { prisma } from '@/lib/server/prisma';
 
 interface RAGRequest {
   query: string;
@@ -54,8 +54,13 @@ export default async function handler(
   }
 
   try {
+    if (!(await control.available(chatAgent)).includes('chat')) {
+      res.status(403).json({ error: 'Chat gesperrt' });
+      return;
+    }
     // Get all invoices from SQLite
     const invoices = await prisma.invoice.findMany({
+      where: { deletedAt: null },
       take: 20,
       orderBy: { createdAt: 'desc' },
       include: {
@@ -86,15 +91,6 @@ Status: ${inv.status || 'Offen'}
       })
       .join('\n\n');
 
-    // Generate answer with Gemini
-    const geminiApiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
-    if (!geminiApiKey) {
-      throw new Error('Missing Gemini API key');
-    }
-
-    const genAI = new GoogleGenerativeAI(geminiApiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-
     const prompt = `Du bist ein Finanz-Assistent für ein deutsches Buchhaltungssystem.
 
 KONTEXT (Aktuelle Rechnungen):
@@ -111,8 +107,9 @@ ANWEISUNG:
 
 ANTWORT:`;
 
-    const result = await model.generateContent(prompt);
-    const answer = result.response.text().trim();
+    const answer = (
+      await control.run(chatAgent, 'chat', 'neobox_chat', () => completeOnNeobox(prompt))
+    ).trim();
 
     // Map sources
     const sources = invoices.slice(0, 5).map((inv: Invoice & { customer: Customer | null }) => ({
@@ -126,11 +123,7 @@ ANTWORT:`;
       sources,
       latencyMs: Date.now() - startTime,
     });
-  } catch (error) {
-    console.error('[Mock RAG API] Error:', error);
-
-    const errorMessage = error instanceof Error ? error.message : 'RAG query failed';
-
-    res.status(500).json({ error: errorMessage });
+  } catch {
+    res.status(503).json({ error: 'Chat service temporarily unavailable' });
   }
 }

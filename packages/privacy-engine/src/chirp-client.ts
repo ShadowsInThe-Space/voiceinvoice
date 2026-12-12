@@ -15,6 +15,7 @@ import { anonymize, detectPII, PIIPattern } from './index';
 const REGIONAL_ENDPOINTS: Record<string, string> = {
   us: 'us-speech.googleapis.com',
   eu: 'eu-speech.googleapis.com',
+  'europe-west3': 'europe-west3-speech.googleapis.com',
   global: 'speech.googleapis.com',
 };
 
@@ -240,7 +241,6 @@ export class GoogleChirpClient implements ChirpClient {
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       const errorCode = (error as { code?: number })?.code;
-      console.error('[Chirp3] API call failed:', errorMessage);
       console.error('[Chirp3] Error code:', errorCode);
 
       // Handle NOT_FOUND (5) by creating the recognizer
@@ -259,7 +259,7 @@ export class GoogleChirpClient implements ChirpClient {
             .join(' ')
             .trim();
         } catch (createError) {
-          console.error('[Chirp3] Failed to create recognizer:', createError);
+          console.error('[Chirp3] Failed to create recognizer');
           throw new Error(`Failed to create recognizer: ${createError}`);
         }
       }

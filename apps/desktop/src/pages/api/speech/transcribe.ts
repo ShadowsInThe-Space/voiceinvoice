@@ -1,97 +1,42 @@
-/**
- * Speech Transcription API Route
- *
- * Transcribes audio to text using Chirp 3 (server-side).
- * Falls back to error if Chirp 3 is not available.
- *
- * POST /api/speech/transcribe
- * Body: { audio: base64, mimeType: string }
- *
- */
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { transcribeAudio, isChirp3Available } from '@/lib/speech/chirp3-client';
+import { transcribeRecording } from '@/lib/server/voice/inference';
+import { isAudioType } from '@/lib/server/voice/upload';
 
-interface TranscribeRequest {
-  audio: string; // base64 encoded
-  mimeType: string;
-}
-
-interface TranscribeResponse {
-  success: boolean;
-  text?: string;
-  confidence?: number;
-  error?: string;
-  method?: 'chirp3' | 'gemini';
-}
+export const config = { api: { bodyParser: { sizeLimit: '10mb' } } };
 
 /**
- * Transcribe audio using Chirp 3
+ * Accept the existing base64 speech request from chat and the legacy voice pipeline.
  * @param req
  * @param res
  */
-export default async function handler(
-  req: NextApiRequest,
-  res: NextApiResponse<TranscribeResponse>
-): Promise<void> {
+export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   if (req.method !== 'POST') {
     res.status(405).json({ success: false, error: 'Method not allowed' });
     return;
   }
-
+  const { audio, mimeType } = req.body ?? {};
+  const mime = typeof mimeType === 'string' ? mimeType.split(';')[0] : '';
+  if (typeof audio !== 'string' || !audio || !isAudioType(mime)) {
+    res.status(400).json({ success: false, error: 'Invalid audio data' });
+    return;
+  }
   try {
-    const { audio, mimeType } = req.body as TranscribeRequest;
-
-    if (!audio) {
-      res.status(400).json({ success: false, error: 'Missing audio data' });
+    const data = Buffer.from(audio, 'base64');
+    if (!data.length) {
+      res.status(400).json({ success: false, error: 'Empty recording' });
       return;
     }
-
-    // Check if Chirp 3 is available
-    if (!isChirp3Available()) {
-      res.status(503).json({
-        success: false,
-        error: 'Chirp 3 not configured. Set GOOGLE_CLOUD_PROJECT and CHIRP3_RECOGNIZER.',
-      });
+    const text = await transcribeRecording(data, mime);
+    if (!text.trim()) {
+      res.status(400).json({ success: false, error: 'Keine Sprache im Audio erkannt' });
       return;
     }
-
-    // Decode base64 audio
-    const audioBuffer = Buffer.from(audio, 'base64');
-
-    console.log('[API] Transcribing audio:', {
-      size: audioBuffer.length,
-      mimeType,
+    res.status(200).json({
+      success: true,
+      text,
+      method: process.env.VOICE_STT_PROVIDER === 'chirp' ? 'chirp3' : 'neobox',
     });
-
-    // Transcribe with Chirp 3
-    const result = await transcribeAudio(audioBuffer);
-
-    if (result.success) {
-      res.status(200).json({
-        success: true,
-        text: result.text,
-        confidence: result.confidence,
-        method: 'chirp3',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        error: result.error || 'Transcription failed',
-      });
-    }
-  } catch (error) {
-    console.error('[API] Transcription error:', error);
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Internal server error',
-    });
+  } catch {
+    res.status(503).json({ success: false, error: 'Transcription temporarily unavailable' });
   }
 }
-
-export const config = {
-  api: {
-    bodyParser: {
-      sizeLimit: '10mb', // Audio files can be large
-    },
-  },
-};

@@ -7,6 +7,7 @@
  * @module gemini-service
  */
 
+import { priceInvoice } from '@voiceinvoice/financial-engine';
 import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 import type { TaxRate } from '@voiceinvoice/shared-types';
 
@@ -225,18 +226,19 @@ If the transcript mentions "brutto" (gross), calculate backwards to get the net 
     const taxRate = validTaxRates.includes(parsed.taxRate) ? parsed.taxRate : 19;
 
     // Recalculate amounts to ensure consistency
-    const netAmount = Number(parsed.netAmount) || 0;
-    const taxAmount = netAmount * (taxRate / 100);
-    const grossAmount = netAmount + taxAmount;
+    const lines: InvoiceItem[] = parsed.items ?? [];
+    const amounts = lines.length
+      ? priceInvoice(lines, taxRate)
+      : priceInvoice([{ quantity: 1, unitPrice: Number(parsed.netAmount) || 0 }], taxRate);
 
     const invoice: ExtractedInvoice = {
       customerName: parsed.customerName || 'Unknown Customer',
       contactPerson: parsed.contactPerson,
-      items: parsed.items || [],
-      netAmount,
+      items: lines.length ? (amounts.items as InvoiceItem[]) : [],
+      netAmount: amounts.subtotal,
       taxRate: taxRate as TaxRate,
-      taxAmount: Math.round(taxAmount * 100) / 100,
-      grossAmount: Math.round(grossAmount * 100) / 100,
+      taxAmount: amounts.taxAmount,
+      grossAmount: amounts.total,
       currency: parsed.currency || 'EUR',
       description: parsed.description,
       dueDate: parsed.dueDate,

@@ -1,3 +1,4 @@
+import { previewAmounts } from '../lib/pipeline/invoice-amounts';
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import type { Invoice, InvoiceStatus, TaxRate } from '@voiceinvoice/shared-types';
 import { FileText, Calendar, DollarSign, Tag, Info, CheckCircle2, ChevronDown } from 'lucide-react';
@@ -78,14 +79,12 @@ function formatDateForInput(date: Date | undefined): string {
  * @param {Function} [props.onCancel] - Cancellation handler.
  * @returns {JSX.Element} The rendered form component.
  */
-export function InvoiceForm({
-  invoice,
-  onSubmit,
-  onCancel,
-}: InvoiceFormProps): JSX.Element {
+export function InvoiceForm({ invoice, onSubmit, onCancel }: InvoiceFormProps): JSX.Element {
   // Form state
   const [invoiceNumber, setInvoiceNumber] = useState(invoice?.invoiceNumber || '');
-  const [date, setDate] = useState(formatDateForInput(invoice?.date) || formatDateForInput(new Date()));
+  const [date, setDate] = useState(
+    formatDateForInput(invoice?.date) || formatDateForInput(new Date())
+  );
   const [dueDate, setDueDate] = useState(formatDateForInput(invoice?.dueDate) || '');
   const [netAmount, setNetAmount] = useState<number | ''>(invoice?.netAmount ?? '');
   const [taxRate, setTaxRate] = useState<TaxRate>(invoice?.taxRate ?? 19);
@@ -95,14 +94,12 @@ export function InvoiceForm({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   // Calculate tax and gross amounts
-  const { taxAmount, grossAmount } = useMemo(() => {
+  const amounts = useMemo(() => {
     const net = typeof netAmount === 'number' ? netAmount : 0;
-    const tax = (net * taxRate) / 100;
-    return {
-      taxAmount: Math.round(tax * 100) / 100,
-      grossAmount: Math.round((net + tax) * 100) / 100,
-    };
+    return previewAmounts([{ quantity: 1, unitPrice: net }], taxRate);
   }, [netAmount, taxRate]);
+  const taxAmount = amounts?.taxAmount ?? 0;
+  const grossAmount = amounts?.total ?? 0;
 
   /**
    * Validates the form and returns validation errors.
@@ -111,10 +108,12 @@ export function InvoiceForm({
     const newErrors: ValidationErrors = {};
     if (!invoiceNumber.trim()) newErrors.invoiceNumber = 'Erforderlich';
     if (netAmount === '' || netAmount === 0) newErrors.netAmount = '> 0 erforderlich';
-    else if (typeof netAmount === 'number' && netAmount < 0) newErrors.netAmount = 'Muss positiv sein';
+    else if (typeof netAmount === 'number' && netAmount < 0)
+      newErrors.netAmount = 'Muss positiv sein';
+    if (!amounts) newErrors.netAmount = 'Betrag außerhalb des zulässigen Bereichs';
     if (!date) newErrors.date = 'Erforderlich';
     return newErrors;
-  }, [invoiceNumber, netAmount, date]);
+  }, [invoiceNumber, netAmount, date, amounts]);
 
   /**
    * Handles form submission.
@@ -132,7 +131,7 @@ export function InvoiceForm({
         invoiceNumber: invoiceNumber.trim(),
         date: new Date(date),
         dueDate: dueDate ? new Date(dueDate) : undefined,
-        netAmount: typeof netAmount === 'number' ? netAmount : 0,
+        netAmount: amounts?.subtotal ?? 0,
         taxRate,
         taxAmount,
         grossAmount,
@@ -143,7 +142,20 @@ export function InvoiceForm({
       };
       onSubmit(formData);
     },
-    [invoiceNumber, date, dueDate, netAmount, taxRate, taxAmount, grossAmount, status, description, invoice?.customerId, onSubmit, validate]
+    [
+      invoiceNumber,
+      date,
+      dueDate,
+      amounts,
+      taxRate,
+      taxAmount,
+      grossAmount,
+      status,
+      description,
+      invoice?.customerId,
+      onSubmit,
+      validate,
+    ]
   );
 
   const handleBlur = useCallback((field: string) => {
@@ -173,7 +185,10 @@ export function InvoiceForm({
             <div className="grid grid-cols-1 gap-6">
               {/* Invoice Number */}
               <div className="space-y-2">
-                <label htmlFor="invoiceNumber" className="text-sm font-black uppercase tracking-widest text-muted-foreground">
+                <label
+                  htmlFor="invoiceNumber"
+                  className="text-sm font-black uppercase tracking-widest text-muted-foreground"
+                >
                   Rechnungsnummer
                 </label>
                 <div className="relative">
@@ -185,12 +200,19 @@ export function InvoiceForm({
                     onBlur={() => handleBlur('invoiceNumber')}
                     placeholder="RE-2025-001"
                     className={cn(
-                      "w-full px-4 py-3 bg-muted/20 rounded-xl border-2 transition-all focus:outline-none focus:ring-4 focus:ring-primary/10",
-                      errors.invoiceNumber && touched.invoiceNumber ? "border-destructive/50" : "border-transparent focus:border-primary"
+                      'w-full px-4 py-3 bg-muted/20 rounded-xl border-2 transition-all focus:outline-none focus:ring-4 focus:ring-primary/10',
+                      errors.invoiceNumber && touched.invoiceNumber
+                        ? 'border-destructive/50'
+                        : 'border-transparent focus:border-primary'
                     )}
                   />
                   {errors.invoiceNumber && touched.invoiceNumber && (
-                    <span data-testid="error-invoiceNumber" className="absolute right-3 top-3 text-destructive text-xs font-bold">{errors.invoiceNumber}</span>
+                    <span
+                      data-testid="error-invoiceNumber"
+                      className="absolute right-3 top-3 text-destructive text-xs font-bold"
+                    >
+                      {errors.invoiceNumber}
+                    </span>
                   )}
                 </div>
               </div>
@@ -198,7 +220,10 @@ export function InvoiceForm({
               {/* Dates */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label htmlFor="date" className="text-sm font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                  <label
+                    htmlFor="date"
+                    className="text-sm font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2"
+                  >
                     <Calendar className="w-3 h-3" /> Ausstellungsdatum
                   </label>
                   <input
@@ -210,7 +235,10 @@ export function InvoiceForm({
                   />
                 </div>
                 <div className="space-y-2">
-                  <label htmlFor="dueDate" className="text-sm font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                  <label
+                    htmlFor="dueDate"
+                    className="text-sm font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2"
+                  >
                     <Calendar className="w-3 h-3" /> Fälligkeit
                   </label>
                   <input
@@ -230,10 +258,13 @@ export function InvoiceForm({
               <Tag className="w-5 h-5 text-primary" />
               <h2 className="text-xl font-bold text-foreground">Status & Beschreibung</h2>
             </div>
-            
+
             <div className="space-y-6">
               <div className="space-y-2">
-                <label htmlFor="status" className="text-sm font-black uppercase tracking-widest text-muted-foreground">
+                <label
+                  htmlFor="status"
+                  className="text-sm font-black uppercase tracking-widest text-muted-foreground"
+                >
                   Zahlungsstatus
                 </label>
                 <div className="relative">
@@ -244,7 +275,9 @@ export function InvoiceForm({
                     className="w-full px-4 py-3 bg-muted/20 rounded-xl border-2 border-transparent focus:border-primary transition-all focus:outline-none appearance-none cursor-pointer pr-10"
                   >
                     {INVOICE_STATUSES.map(({ value, label }) => (
-                      <option key={value} value={value}>{label}</option>
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
                     ))}
                   </select>
                   <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
@@ -252,7 +285,10 @@ export function InvoiceForm({
               </div>
 
               <div className="space-y-2">
-                <label htmlFor="description" className="text-sm font-black uppercase tracking-widest text-muted-foreground">
+                <label
+                  htmlFor="description"
+                  className="text-sm font-black uppercase tracking-widest text-muted-foreground"
+                >
                   Beschreibung / Notiz
                 </label>
                 <textarea
@@ -274,7 +310,7 @@ export function InvoiceForm({
             <div className="absolute top-0 right-0 p-4 opacity-10">
               <DollarSign size={120} />
             </div>
-            
+
             <div className="relative z-10 space-y-6">
               <div className="flex items-center gap-3 border-b border-white/20 pb-4">
                 <CheckCircle2 className="w-5 h-5 text-white" />
@@ -283,7 +319,10 @@ export function InvoiceForm({
 
               <div className="space-y-6">
                 <div className="space-y-2">
-                  <label htmlFor="netAmount" className="text-sm font-black uppercase tracking-widest opacity-80">
+                  <label
+                    htmlFor="netAmount"
+                    className="text-sm font-black uppercase tracking-widest opacity-80"
+                  >
                     Nettobetrag (EUR)
                   </label>
                   <div className="relative">
@@ -291,23 +330,32 @@ export function InvoiceForm({
                       type="number"
                       id="netAmount"
                       value={netAmount}
-                      onChange={(e) => setNetAmount(e.target.value ? parseFloat(e.target.value) : '')}
+                      onChange={(e) =>
+                        setNetAmount(e.target.value ? parseFloat(e.target.value) : '')
+                      }
                       onBlur={() => handleBlur('netAmount')}
                       step="0.01"
                       className={cn(
-                        "w-full bg-white/10 border-2 rounded-xl px-4 py-4 text-2xl font-black focus:outline-none transition-all placeholder:text-white/30",
-                        errors.netAmount && touched.netAmount ? "border-red-400" : "border-white/20 focus:border-white"
+                        'w-full bg-white/10 border-2 rounded-xl px-4 py-4 text-2xl font-black focus:outline-none transition-all placeholder:text-white/30',
+                        errors.netAmount && touched.netAmount
+                          ? 'border-red-400'
+                          : 'border-white/20 focus:border-white'
                       )}
                       placeholder="0,00"
                     />
                     {errors.netAmount && touched.netAmount && (
-                      <span className="absolute right-3 top-4 text-red-300 text-xs font-bold">{errors.netAmount}</span>
+                      <span className="absolute right-3 top-4 text-red-300 text-xs font-bold">
+                        {errors.netAmount}
+                      </span>
                     )}
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="taxRate" className="text-sm font-black uppercase tracking-widest opacity-80">
+                  <label
+                    htmlFor="taxRate"
+                    className="text-sm font-black uppercase tracking-widest opacity-80"
+                  >
                     Mehrwertsteuer
                   </label>
                   <div className="flex gap-2">
@@ -317,10 +365,10 @@ export function InvoiceForm({
                         type="button"
                         onClick={() => setTaxRate(rate)}
                         className={cn(
-                          "flex-1 py-3 rounded-xl font-bold transition-all border-2",
-                          taxRate === rate 
-                            ? "bg-white text-primary border-white" 
-                            : "bg-white/5 border-white/10 hover:bg-white/10"
+                          'flex-1 py-3 rounded-xl font-bold transition-all border-2',
+                          taxRate === rate
+                            ? 'bg-white text-primary border-white'
+                            : 'bg-white/5 border-white/10 hover:bg-white/10'
                         )}
                       >
                         {rate}%
@@ -333,17 +381,25 @@ export function InvoiceForm({
               <div className="pt-6 border-t border-white/20 space-y-4">
                 <div className="flex justify-between items-center text-sm">
                   <span className="font-medium opacity-80">Netto Summe:</span>
-                  <span className="font-bold">{(typeof netAmount === 'number' ? netAmount : 0).toFixed(2)} €</span>
+                  <span className="font-bold">
+                    {(typeof netAmount === 'number' ? netAmount : 0).toFixed(2)} €
+                  </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
                   <span className="font-medium opacity-80">MwSt ({taxRate}%):</span>
                   <span className="font-bold">{taxAmount.toFixed(2)} €</span>
                 </div>
                 <div className="flex justify-between items-center pt-4">
-                  <span className="text-lg font-black uppercase tracking-tighter">Gesamtbetrag</span>
+                  <span className="text-lg font-black uppercase tracking-tighter">
+                    Gesamtbetrag
+                  </span>
                   <div className="text-right">
-                    <span className="text-4xl font-black block tracking-tighter">{grossAmount.toFixed(2)} €</span>
-                    <span className="text-[10px] font-bold opacity-60 uppercase tracking-widest">Inkl. MwSt</span>
+                    <span className="text-4xl font-black block tracking-tighter">
+                      {grossAmount.toFixed(2)} €
+                    </span>
+                    <span className="text-[10px] font-bold opacity-60 uppercase tracking-widest">
+                      Inkl. MwSt
+                    </span>
                   </div>
                 </div>
               </div>
@@ -358,7 +414,9 @@ export function InvoiceForm({
             <div className="space-y-1">
               <h4 className="text-sm font-bold text-foreground">Pro-Tipp</h4>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Verwenden Sie Sprachbefehle wie <span className="font-bold text-accent italic">"Netto einhundert Euro"</span> um Felder automatisch zu füllen.
+                Verwenden Sie Sprachbefehle wie{' '}
+                <span className="font-bold text-accent italic">"Netto einhundert Euro"</span> um
+                Felder automatisch zu füllen.
               </p>
             </div>
           </div>
@@ -387,4 +445,3 @@ export function InvoiceForm({
     </form>
   );
 }
-

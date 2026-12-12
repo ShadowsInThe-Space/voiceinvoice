@@ -3,7 +3,7 @@
  *
  * Orchestrates the complete flow from voice recording to invoice creation:
  * 1. Audio recording (AudioRecorder)
- * 2. Transcription using Chirp 3 (GeminiClient.transcribe)
+ * 2. Transcription using the configured speech service (GeminiClient.transcribe)
  * 3. Invoice data extraction (GeminiClient.parseInvoice)
  * 4. Database persistence (DatabaseService.createInvoice)
  *
@@ -34,6 +34,10 @@ export interface PipelineResult {
 
   /** The created invoice (if successful) */
   invoice?: InvoiceWithRelations;
+
+  /** Low confidence results remain available for confirmation before writing. */
+  requiresReview?: boolean;
+  parsedInvoice?: ParsedInvoice;
 
   /** The transcription text */
   transcription?: string;
@@ -263,12 +267,23 @@ export class VoiceInvoicePipeline {
     // De-anonymize the parsed invoice data to restore original values
     const deanonymizedInvoice = this.deanonymizeInvoice(parseResult.invoice, tokenMap);
 
+    if (!(parseResult.confidence >= 0.85)) {
+      return {
+        success: true,
+        requiresReview: true,
+        parsedInvoice: deanonymizedInvoice,
+        transcription,
+        confidence: parseResult.confidence,
+      };
+    }
+
     // Step 5 & 6: Create invoice in database
     try {
       const invoice = await this.createInvoiceFromParsed(deanonymizedInvoice, transcription);
 
       return {
         success: true,
+        requiresReview: false,
         invoice,
         transcription,
         confidence: parseResult.confidence,

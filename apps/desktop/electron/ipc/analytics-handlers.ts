@@ -244,41 +244,14 @@ export async function getExecutionStatsHandler(
     const start = startDate ? new Date(startDate) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const end = endDate ? new Date(endDate) : new Date();
 
-    let whereClause = `triggeredAt >= '${start.toISOString()}' AND triggeredAt <= '${end.toISOString()}'`;
-    if (workflowIntent) {
-      whereClause += ` AND workflowIntent = '${workflowIntent}'`;
-    }
-
-    const result = await getPrismaClient().$queryRawUnsafe<
-      Array<{
-        total: number;
-        successful: number;
-        failed: number;
-        avgTime: number;
-      }>
-    >(`
-      SELECT
-        COUNT(*) as total,
-        SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as successful,
-        SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) as failed,
-        AVG(executionTimeMs) as avgTime
-      FROM WorkflowExecution
-      WHERE ${whereClause}
-    `);
-
-    const stats = result[0] || { total: 0, successful: 0, failed: 0, avgTime: 0 };
-
+    const service = new WorkflowAnalyticsService(getPrismaClient());
+    const stats = await service.getExecutionStats(start, end, workflowIntent);
     return {
       success: true,
       data: {
-        totalExecutions: Number(stats.total) || 0,
-        successfulExecutions: Number(stats.successful) || 0,
-        failedExecutions: Number(stats.failed) || 0,
-        avgExecutionTimeMs: Math.round(Number(stats.avgTime) || 0),
-        successRate:
-          stats.total > 0
-            ? Math.round((Number(stats.successful) / Number(stats.total)) * 1000) / 10
-            : 0,
+        ...stats,
+        avgExecutionTimeMs: Math.round(stats.avgExecutionTimeMs),
+        successRate: Math.round(stats.successRate * 10) / 10,
       },
     };
   } catch (error) {

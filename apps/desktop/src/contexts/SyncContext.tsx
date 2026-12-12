@@ -35,7 +35,7 @@ export function useSync() {
 
 interface SyncProviderProps {
   children: ReactNode;
-  tenantId?: string; // Optional, defaults to 'default-tenant' or similar if not provided/auth not ready
+  tenantId?: string;
 }
 
 /**
@@ -44,7 +44,7 @@ interface SyncProviderProps {
  * @param root0.children
  * @param root0.tenantId
  */
-export function SyncProvider({ children, tenantId = 'demo-tenant' }: SyncProviderProps) {
+export function SyncProvider({ children, tenantId }: SyncProviderProps) {
   const [syncEngine, setSyncEngine] = useState<SyncEngine | null>(null);
   const [status, setStatus] = useState<SyncStatus>('IDLE');
   const [connectionState, setConnectionState] = useState<ConnectionState>('CHECKING');
@@ -62,7 +62,8 @@ export function SyncProvider({ children, tenantId = 'demo-tenant' }: SyncProvide
     // Only initialize sync if API URL is explicitly configured
     // Skip sync in standalone/offline mode (no NEXT_PUBLIC_API_URL set)
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-    if (!apiUrl) {
+    if (!apiUrl || !tenantId?.trim() || !localStorage.getItem('voiceinvoice_license_token')) {
+      setSyncEngine(null);
       // Running in standalone/offline mode - no sync needed
       setConnectionState('OFFLINE');
       setStatus('IDLE');

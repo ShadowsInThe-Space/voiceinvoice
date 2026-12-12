@@ -237,3 +237,9 @@ model BankTransaction {
   @@index([reconciled])
   @@index([deletedAt])
 }
+
+// Profile-local control policy and bounded activity. Never part of customer sync.
+model AgentControl {
+  id Int @id
+  state String
+}

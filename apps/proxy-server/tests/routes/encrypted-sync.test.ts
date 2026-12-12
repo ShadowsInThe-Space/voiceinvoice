@@ -8,23 +8,15 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi, beforeEach } from 'vitest';
-import { FastifyInstance, FastifyRequest } from 'fastify';
+import { FastifyInstance } from 'fastify';
+import { deriveTenantId } from '@voiceinvoice/encryption-layer';
 
-// Mock the license auth hook to allow testing
-vi.mock('../../src/routes/license', () => ({
-  registerLicenseRoutes: vi.fn(),
-  createLicenseAuthHook: vi.fn().mockReturnValue(async (request: FastifyRequest) => {
-    // Simulate license validation - extract tenant from header
-    const licenseKey = request.headers['x-license-key'] as string | undefined;
-    const tenantId = request.headers['x-tenant-id'] as string | undefined;
-    if (!licenseKey) {
-      throw { statusCode: 401, message: 'License key required' };
-    }
-    (request as FastifyRequest & { license: { licenseKey: string; tenantId?: string } }).license = {
-      licenseKey,
-      tenantId,
-    };
-  }),
+// Keep the real auth hook and replace only the external license lookup.
+vi.mock('../../src/services/license-service', () => ({
+  validateLicense: vi.fn(async (key: string) => ({
+    isValid: key === 'LIC-TEST-1234-5678',
+    details: {},
+  })),
 }));
 
 // Mock external services
@@ -44,7 +36,7 @@ describe('Encrypted Sync Routes', () => {
   let server: FastifyInstance;
 
   const validLicenseKey = 'LIC-TEST-1234-5678';
-  const validTenantId = 'tenant-abc-123-test-tenant';
+  const validTenantId = deriveTenantId(validLicenseKey);
 
   beforeAll(async () => {
     server = await buildServer({ logger: false });
@@ -56,6 +48,31 @@ describe('Encrypted Sync Routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('accepts a validated license via the desktop bearer header', async () => {
+    const result = await server.inject({
+      method: 'GET',
+      url: '/api/sync/encrypted/pull',
+      headers: {
+        authorization: 'Bearer ' + validLicenseKey,
+        'x-tenant-id': validTenantId,
+      },
+    });
+    expect(result.statusCode).toBe(200);
+  });
+
+  it('refuses reads and writes for a tenant unrelated to the validated license', async () => {
+    const headers = { 'x-license-key': validLicenseKey, 'x-tenant-id': 'another-tenant' };
+    const pull = await server.inject({ method: 'GET', url: '/api/sync/encrypted/pull', headers });
+    expect(pull.statusCode).toBe(403);
+    const push = await server.inject({
+      method: 'POST',
+      url: '/api/sync/encrypted',
+      headers,
+      payload: {},
+    });
+    expect(push.statusCode).toBe(403);
   });
 
   describe('POST /api/sync/encrypted', () => {

@@ -7,6 +7,7 @@
  * @module api/speech/tts
  */
 
+import { control, speechAgent } from '@/lib/server/agents';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
 /**
@@ -80,10 +81,7 @@ export default async function handler(
   }
 
   // Get API key - env only, no hardcoded fallback
-  const apiKey = process.env.GEMINI_API_KEY
-    || process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
-
-  console.log('[TTS API] Using API Key (first 10 chars):', apiKey?.substring(0, 10));
+  const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
 
   if (!apiKey) {
     console.error('[TTS API] No API Key found in env vars');
@@ -96,50 +94,48 @@ export default async function handler(
     const selectedVoiceName = voiceName || getDefaultVoiceName(languageCode);
 
     // Use REST API directly with API key (more reliable than ADC)
-    const cloudTtsUrl = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${apiKey}`;
+    const cloudTtsUrl = 'https://texttospeech.googleapis.com/v1/text:synthesize';
 
-    const response = await fetch(cloudTtsUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        input: { text },
-        voice: {
-          languageCode,
-          name: selectedVoiceName,
-          ssmlGender: 'NEUTRAL',
-        },
-        audioConfig: {
-          audioEncoding: 'LINEAR16', // WAV format
-          speakingRate,
-          pitch: 0.0,
-          sampleRateHertz: 24000,
-        },
-      }),
+    const data = await control.run(speechAgent, 'tts', 'google_tts', async () => {
+      const response = await fetch(cloudTtsUrl, {
+        signal: AbortSignal.timeout(60000),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        redirect: 'error',
+        body: JSON.stringify({
+          input: { text },
+          voice: {
+            languageCode,
+            name: selectedVoiceName,
+            ssmlGender: 'NEUTRAL',
+          },
+          audioConfig: {
+            audioEncoding: 'LINEAR16', // WAV format
+            speakingRate,
+            pitch: 0.0,
+            sampleRateHertz: 24000,
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Text-to-Speech conversion failed');
+      }
+
+      const data = await response.json();
+
+      if (!data.audioContent) {
+        throw new Error('No audio content in response');
+      }
+
+      return data;
     });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      console.error('[TTS API] Cloud TTS failed:', errorData);
-      throw new Error(errorData.error?.message || `TTS API error ${response.status}`);
-    }
-
-    const data = await response.json();
-
-    if (!data.audioContent) {
-      throw new Error('No audio content in response');
-    }
-
     res.status(200).json({
       audioContent: data.audioContent,
       mimeType: 'audio/wav',
     });
-  } catch (error) {
-    console.error('[TTS API] Error:', error);
-
-    const errorMessage =
-      error instanceof Error ? error.message : 'Text-to-Speech conversion failed';
-
-    res.status(500).json({ message: errorMessage });
+  } catch {
+    res.status(500).json({ message: 'Text-to-Speech conversion failed' });
   }
 }
 

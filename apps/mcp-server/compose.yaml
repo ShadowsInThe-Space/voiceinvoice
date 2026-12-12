@@ -1,0 +1,17 @@
+services:
+  mcp:
+    image: voiceinvoice-mcp:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - '127.0.0.1:8787:8787'
+    environment:
+      MCP_TRANSPORT: http
+      MCP_BIND: 0.0.0.0
+      MCP_TENANT: ${MCP_TENANT:?Set a fixed tenant ID}
+      MCP_ISSUER: ${MCP_ISSUER:?Set the authorization server HTTPS issuer}
+      MCP_RESOURCE: ${MCP_RESOURCE:?Set the public HTTPS URL ending in /mcp}
+      MCP_JWKS_URL: ${MCP_JWKS_URL:?Set the HTTPS signing keys URL}
+      MCP_SCOPES: finance:calculate

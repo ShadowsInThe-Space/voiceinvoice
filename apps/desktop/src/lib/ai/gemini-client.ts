@@ -6,6 +6,7 @@
  * @module lib/ai/gemini-client
  */
 
+import { transcribeSpeech } from '../speech/transcribe';
 import { generateExtractionPrompt } from './invoice-keywords';
 
 /**
@@ -177,9 +178,6 @@ Existing data: {invoice}`,
  */
 export class GeminiClient {
   private apiKey: string;
-  private projectId?: string;
-  private location?: string;
-  private recognizer?: string;
   private locale: 'de' | 'en';
   private maxRetries: number;
 
@@ -198,127 +196,25 @@ export class GeminiClient {
    */
   constructor(config: GeminiClientConfig) {
     this.apiKey = config.apiKey;
-    // Only assign optional properties if defined (exactOptionalPropertyTypes)
-    if (config.projectId !== undefined) this.projectId = config.projectId;
-    if (config.location !== undefined) this.location = config.location;
-    if (config.recognizer !== undefined) this.recognizer = config.recognizer;
     this.locale = config.locale ?? 'de';
     this.maxRetries = config.maxRetries ?? 3;
   }
 
   /**
-   * Transcribes audio to text using Chirp 3 (via server API) or Gemini Multimodal.
+   * Send recordings through the server's selected provider.
    * @param audioBase64
    * @param mimeType
    * @param options
    * @param options.language
-   * @param _options
-   * @param _options.language
    */
   async transcribe(
     audioBase64: string,
     mimeType: string,
-    _options?: { language?: string }
+    options?: { language?: string }
   ): Promise<TranscriptionResult> {
-    // Check if Chirp 3 credentials are configured
-    const hasChirpCredentials = this.recognizer && this.projectId && this.location;
-
-    if (hasChirpCredentials) {
-      // 1. Try Chirp 3 via Server API (uses @google-cloud/speech SDK with ADC)
-      try {
-        console.log('[GeminiClient] Trying Chirp 3 via server API...');
-        const response = await fetch('/api/speech/transcribe', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ audio: audioBase64, mimeType }),
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          if (data.success && data.text) {
-            console.log('[GeminiClient] Chirp 3 transcription successful');
-            return {
-              success: true,
-              text: data.text,
-              confidence: data.confidence || 0.9,
-            };
-          }
-        }
-
-        // Server returned error - check if Chirp is not configured
-        const errorData = await response.json().catch(() => ({}));
-        console.warn('[GeminiClient] Chirp 3 API error, falling back to Gemini:', errorData.error);
-      } catch (e) {
-        console.warn('[GeminiClient] Chirp 3 request failed, falling back to Gemini:', e);
-      }
-    }
-
-    // 2. Gemini 2.5 Flash Multimodal (Works with standard API keys, runs in browser)
-    console.log('[GeminiClient] Using Gemini Multimodal for transcription');
-    return this.transcribeWithGeminiFlash(audioBase64, mimeType);
-  }
-
-  /**
-   * Transcribes audio using Gemini Multimodal capabilities.
-   * @param audioBase64
-   * @param mimeType
-   */
-  private async transcribeWithGeminiFlash(
-    audioBase64: string,
-    mimeType: string
-  ): Promise<TranscriptionResult> {
-    const prompt = `Transkribiere das folgende Audio exakt Wort für Wort. 
-    Antworte NUR mit dem Transkript, ohne Einleitung oder Kommentare.`;
-
-    const requestBody = {
-      contents: [
-        {
-          parts: [
-            { text: prompt },
-            {
-              inlineData: {
-                mimeType: mimeType,
-                data: audioBase64,
-              },
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 2048,
-      },
-    };
-
-    try {
-      const url = `${this.GEMINI_BASE_URL}/models/${this.GEMINI_MODEL}:generateContent?key=${this.apiKey}`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-      });
-
-      if (!response.ok) {
-        return {
-          success: false,
-          error: `Gemini Fallback failed: ${response.status} ${response.statusText}`,
-        };
-      }
-
-      const data = (await response.json()) as GeminiResponse;
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
-
-      return {
-        success: true,
-        text,
-        confidence: 0.85, // Synthetic confidence
-      };
-    } catch (err) {
-      return {
-        success: false,
-        error: err instanceof Error ? err.message : 'Unknown Gemini error',
-      };
-    }
+    return transcribeSpeech(audioBase64, mimeType, options?.language, this.maxRetries, () => {
+      this.stats.requestCount++;
+    });
   }
 
   /**
@@ -424,12 +320,14 @@ export class GeminiClient {
 
     while (retryCount < this.maxRetries) {
       try {
-        const url = `${this.GEMINI_BASE_URL}/models/${this.GEMINI_MODEL}:generateContent?key=${this.apiKey}`;
+        const url = `${this.GEMINI_BASE_URL}/models/${this.GEMINI_MODEL}:generateContent`;
 
         const response = await fetch(url, {
+          redirect: 'error',
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'x-goog-api-key': this.apiKey,
           },
           body: JSON.stringify({
             contents: [

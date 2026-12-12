@@ -28,6 +28,7 @@ import {
   Mic,
   BarChart3,
   Landmark,
+  ShieldCheck,
 } from 'lucide-react';
 import { AlertProvider } from '../contexts/AlertContext';
 import { SystemAlerts } from '../components/SystemAlerts';
@@ -43,6 +44,7 @@ const NAV_ITEMS = [
   { href: '/invoices', label: 'Rechnungen', icon: FileText },
   { href: '/banking', label: 'Banking', icon: Landmark },
   { href: '/workflows', label: 'Workflows', icon: BarChart3 },
+  { href: '/agents', label: 'Agenten', icon: ShieldCheck },
   { href: '/settings', label: 'Einstellungen', icon: Settings },
 ];
 

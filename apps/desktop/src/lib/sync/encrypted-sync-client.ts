@@ -99,7 +99,8 @@ export class EncryptedSyncClient {
     const tenantId = globalEncryptionContext.getTenantId();
 
     // Encrypt the data
-    const encryptedContent = globalEncryptionContext.encryptForSync(entry.data);
+    if (tenantId !== entry.tenantId) throw new Error('Sync tenant mismatch');
+    const encryptedContent = globalEncryptionContext.encryptForSync(entry.data ?? {});
 
     // Extract IV from serialized data (first 12 bytes = 16 base64 chars)
     // Note: The serialized format is [IV (12 bytes)][ciphertext][tag (16 bytes)]
@@ -112,8 +113,8 @@ export class EncryptedSyncClient {
       if (textForEmbedding) {
         try {
           embedding = await this.generateEmbedding(textForEmbedding);
-        } catch (error) {
-          console.warn('[EncryptedSync] Failed to generate embedding:', error);
+        } catch {
+          console.warn('[EncryptedSync] Failed to generate embedding');
           // Continue without embedding - RAG search will be limited
         }
       }
@@ -152,6 +153,7 @@ export class EncryptedSyncClient {
     }
 
     const result = await response.json();
+    if (tenantId !== globalEncryptionContext.getTenantId()) throw new Error('Sync tenant changed');
     return {
       success: true,
       documentId: result.id,
@@ -206,6 +208,7 @@ export class EncryptedSyncClient {
     }
 
     const result = await response.json();
+    if (tenantId !== globalEncryptionContext.getTenantId()) throw new Error('Sync tenant changed');
 
     // Decrypt each change
     const changes = result.documents.map(
@@ -226,9 +229,8 @@ export class EncryptedSyncClient {
             data = globalEncryptionContext.decryptFromSync<Record<string, unknown>>(
               doc.encrypted_content
             );
-          } catch (error) {
-            console.error('[EncryptedSync] Failed to decrypt document:', error);
-            // Return empty data - caller should handle gracefully
+          } catch {
+            throw new Error('Could not decrypt sync batch');
           }
         }
 
@@ -274,7 +276,7 @@ export class EncryptedSyncClient {
    * @param entry
    */
   private extractTextForEmbedding(entry: SyncQueueEntry): string | null {
-    const data = entry.data as Record<string, unknown>;
+    const data = entry.data ?? {};
 
     switch (entry.entityType) {
       case 'invoice': {
@@ -332,6 +334,9 @@ export class EncryptedSyncClient {
     }
 
     const headers = new Headers(init?.headers);
+    if (headers.get('x-tenant-id') !== globalEncryptionContext.getTenantId()) {
+      throw new Error('Sync tenant changed');
+    }
     headers.set('Authorization', `Bearer ${token}`);
 
     const controller = new AbortController();
@@ -340,6 +345,7 @@ export class EncryptedSyncClient {
     try {
       const response = await fetch(`${this.baseUrl}${endpoint}`, {
         ...init,
+        redirect: 'error',
         headers,
         signal: controller.signal,
       });
