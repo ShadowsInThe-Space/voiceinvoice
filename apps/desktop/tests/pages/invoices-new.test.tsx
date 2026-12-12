@@ -19,15 +19,20 @@ vi.mock('next/router', () => ({
   useRouter: vi.fn(() => ({
     push: mockPush,
     pathname: '/invoices/new',
+    query: {},
     back: mockBack,
   })),
 }));
 
 // Mock the VoiceRecorderButton to allow triggering onRecordingComplete
-let mockOnRecordingComplete: ((blob: Blob, duration: number) => void) | null = null;
 vi.mock('../../src/components/VoiceRecorderButton', () => ({
-  VoiceRecorderButton: ({ onRecordingComplete, disabled }: { onRecordingComplete: (blob: Blob, duration: number) => void; disabled?: boolean }) => {
-    mockOnRecordingComplete = onRecordingComplete;
+  VoiceRecorderButton: ({
+    onRecordingComplete,
+    disabled,
+  }: {
+    onRecordingComplete: (blob: Blob, duration: number) => void;
+    disabled?: boolean;
+  }) => {
     return (
       <button
         type="button"
@@ -41,28 +46,69 @@ vi.mock('../../src/components/VoiceRecorderButton', () => ({
   },
 }));
 
+vi.mock('../../src/lib/export/pdf-exporter', () => ({
+  PDFExporter: class {
+    generateInvoicePDF = vi.fn().mockResolvedValue(new Blob(['demo']));
+    saveToFile = vi.fn().mockResolvedValue(true);
+  },
+}));
 // Import after mocks
 import NewInvoicePage from '../../src/pages/invoices/new';
 
 /**
  * Helper function to trigger the recording flow and wait for invoice to load.
+ * @param user
  */
 async function triggerRecordingFlow(user: ReturnType<typeof userEvent.setup>) {
   const recordButton = screen.getByRole('button', { name: /aufnahme starten/i });
   await user.click(recordButton);
 
   // Wait for the processing to complete (800ms timeout in the component)
-  await waitFor(() => {
-    expect(screen.getByText('RE-2025-001')).toBeInTheDocument();
-  }, { timeout: 3000 });
+  await waitFor(
+    () => {
+      expect(screen.getByText('RE-2025-001')).toBeInTheDocument();
+    },
+    { timeout: 3000 }
+  );
 }
 
 describe('Invoice Creation Page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/invoices/save')
+        return Response.json({ success: true, invoiceId: 'test-1' });
+      if (
+        url !== '/api/voice/process' ||
+        !(init?.body instanceof FormData) ||
+        !init.body.has('audio')
+      )
+        throw new Error('Expected voice upload');
+      return Response.json({
+        success: true,
+        transcription: 'Zwei Stunden zu je achtzig Euro',
+        confidence: 0.91,
+        invoice: {
+          id: 'draft-1',
+          number: 'RE-2025-001',
+          customer: { id: 'customer-1', name: 'Musterfirma GmbH' },
+          customerId: 'customer-1',
+          items: [
+            { id: 'item-1', description: 'Beratung', quantity: 2, unitPrice: 80, total: 160 },
+          ],
+          subtotal: 160,
+          taxRate: 19,
+          taxAmount: 30.4,
+          total: 190.4,
+          status: 'DRAFT',
+          createdAt: '2025-01-15T12:00:00Z',
+        },
+      });
+    });
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -110,7 +156,9 @@ describe('Invoice Creation Page', () => {
     it('should display invoice preview section', () => {
       render(<NewInvoicePage />);
 
-      expect(screen.getByRole('heading', { name: /dokumentenvorschau|vorschau/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: /dokumentenvorschau|vorschau/i })
+      ).toBeInTheDocument();
     });
 
     it('should show invoice number in preview', async () => {
@@ -147,7 +195,7 @@ describe('Invoice Creation Page', () => {
 
       await triggerRecordingFlow(user);
 
-      expect(screen.getByTestId('invoice-total')).toBeInTheDocument();
+      expect(screen.getByTestId('invoice-total')).toHaveTextContent('190,40 €');
     });
 
     it('should display confidence score', async () => {
@@ -161,13 +209,28 @@ describe('Invoice Creation Page', () => {
   });
 
   describe('Edit and Save Workflow', () => {
+    it('edits the dictated line, retains the invoice number and applies zero VAT', async () => {
+      const user = userEvent.setup();
+      render(<NewInvoicePage />);
+      await triggerRecordingFlow(user);
+      await user.click(screen.getByRole('button', { name: /manuell anpassen/i }));
+      expect(screen.getByLabelText('Kundenname')).toHaveValue('Musterfirma GmbH');
+      expect(screen.getByPlaceholderText('Beschreibung')).toHaveValue('Beratung');
+      await user.selectOptions(screen.getByLabelText(/MwSt/), '0');
+      await user.click(screen.getByRole('button', { name: 'Rechnung erstellen' }));
+      expect(screen.getByTestId('invoice-total')).toHaveTextContent('160,00 €');
+      expect(screen.getByText('RE-2025-001')).toBeVisible();
+    });
+
     it('should have an edit button', async () => {
       const user = userEvent.setup();
       render(<NewInvoicePage />);
 
       await triggerRecordingFlow(user);
 
-      expect(screen.getByRole('button', { name: /manuell anpassen|anpassen|bearbeiten/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /manuell anpassen|anpassen|bearbeiten/i })
+      ).toBeInTheDocument();
     });
 
     it('should have save button', async () => {
@@ -176,7 +239,9 @@ describe('Invoice Creation Page', () => {
 
       await triggerRecordingFlow(user);
 
-      expect(screen.getByRole('button', { name: /dokument finalisieren|finalisieren|speichern/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /dokument finalisieren|finalisieren|speichern/i })
+      ).toBeInTheDocument();
     });
 
     it('should show success message when saving', async () => {
@@ -185,12 +250,17 @@ describe('Invoice Creation Page', () => {
 
       await triggerRecordingFlow(user);
 
-      const saveButton = screen.getByRole('button', { name: /dokument finalisieren|finalisieren|speichern/i });
+      const saveButton = screen.getByRole('button', {
+        name: /dokument finalisieren|finalisieren|speichern/i,
+      });
       await user.click(saveButton);
 
-      await waitFor(() => {
-        expect(screen.getByText(/erfolgreich gespeichert/i)).toBeInTheDocument();
-      }, { timeout: 3000 });
+      await waitFor(
+        () => {
+          expect(screen.getByText(/erfolgreich gespeichert/i)).toBeInTheDocument();
+        },
+        { timeout: 3000 }
+      );
     });
   });
 
@@ -213,9 +283,14 @@ describe('Invoice Creation Page', () => {
       const exportButton = screen.getByRole('button', { name: /pdf export/i });
       await user.click(exportButton);
 
-      await waitFor(() => {
-        expect(screen.getByText(/pdf-export erfolgreich|export erfolgreich/i)).toBeInTheDocument();
-      }, { timeout: 3000 });
+      await waitFor(
+        () => {
+          expect(
+            screen.getByText(/pdf-export erfolgreich|export erfolgreich/i)
+          ).toBeInTheDocument();
+        },
+        { timeout: 3000 }
+      );
     });
   });
 

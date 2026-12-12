@@ -8,7 +8,7 @@
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { globalTenantContext } from './tenant-context';
+import { TenantContext } from './tenant-context';
 
 /**
  * Encrypted document types supported by the system.
@@ -100,7 +100,9 @@ export interface MultiTenantSupabaseConfig {
  * ```
  */
 export class MultiTenantSupabaseClient {
-  private client: SupabaseClient;
+  private readonly client: SupabaseClient;
+  private readonly tenant = new TenantContext();
+  private selectingTenant = false;
 
   /**
    * Creates a new MultiTenantSupabaseClient.
@@ -118,8 +120,17 @@ export class MultiTenantSupabaseClient {
    * @param tenantId - The tenant ID derived from license key
    */
   async setTenantContext(tenantId: string): Promise<void> {
-    globalTenantContext.setTenant(tenantId);
-    await this.client.rpc('set_tenant_context', { p_tenant_id: tenantId });
+    if (this.selectingTenant) throw new Error('Tenant selection in progress');
+    this.tenant.clear();
+    if (!tenantId.trim()) throw new Error('Tenant ID required');
+    this.selectingTenant = true;
+    try {
+      const { error } = await this.client.rpc('set_tenant_context', { p_tenant_id: tenantId });
+      if (error) throw new Error('Tenant selection failed');
+      this.tenant.setTenant(tenantId);
+    } finally {
+      this.selectingTenant = false;
+    }
   }
 
   /**
@@ -140,7 +151,7 @@ export class MultiTenantSupabaseClient {
    * @throws Error if tenant context not set or storage fails
    */
   async storeDocument(doc: StoreDocumentInput): Promise<string> {
-    const tenantId = globalTenantContext.getTenantId();
+    const tenantId = this.tenant.getTenantId();
 
     const { data, error } = await this.client
       .from('encrypted_documents')
@@ -173,7 +184,7 @@ export class MultiTenantSupabaseClient {
    * @throws Error if tenant context not set or upsert fails
    */
   async upsertDocument(doc: StoreDocumentInput & { id: string }): Promise<string> {
-    const tenantId = globalTenantContext.getTenantId();
+    const tenantId = this.tenant.getTenantId();
 
     const { data, error } = await this.client.rpc('upsert_encrypted_document', {
       p_id: doc.id,
@@ -208,7 +219,7 @@ export class MultiTenantSupabaseClient {
     limit: number = 5,
     documentType?: DocumentType
   ): Promise<EncryptedDocument[]> {
-    const tenantId = globalTenantContext.getTenantId();
+    const tenantId = this.tenant.getTenantId();
 
     const { data, error } = await this.client.rpc('match_encrypted_documents', {
       query_embedding: queryEmbedding,
@@ -237,7 +248,7 @@ export class MultiTenantSupabaseClient {
     documentType?: DocumentType,
     limit: number = 100
   ): Promise<EncryptedDocument[]> {
-    const tenantId = globalTenantContext.getTenantId();
+    const tenantId = this.tenant.getTenantId();
 
     const { data, error } = await this.client.rpc('get_documents_since', {
       p_tenant_id: tenantId,
@@ -261,7 +272,7 @@ export class MultiTenantSupabaseClient {
    * @throws Error if tenant context not set or deletion fails
    */
   async softDeleteDocument(documentId: string): Promise<void> {
-    const tenantId = globalTenantContext.getTenantId();
+    const tenantId = this.tenant.getTenantId();
 
     const { error } = await this.client
       .from('encrypted_documents')
@@ -281,7 +292,7 @@ export class MultiTenantSupabaseClient {
    * @returns The encrypted document or null if not found
    */
   async getDocument(documentId: string): Promise<EncryptedDocument | null> {
-    const tenantId = globalTenantContext.getTenantId();
+    const tenantId = this.tenant.getTenantId();
 
     const { data, error } = await this.client
       .from('encrypted_documents')

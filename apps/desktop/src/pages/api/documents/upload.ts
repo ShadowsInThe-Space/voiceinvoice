@@ -12,7 +12,7 @@ import formidable from 'formidable';
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import FormData from 'form-data';
+import { configuredWebhook } from '@/lib/server/webhook';
 
 // Disable default body parser to handle multipart form data
 export const config = {
@@ -30,11 +30,13 @@ interface UploadResponse {
 }
 
 // Documents storage directory (local backup)
-const DOCUMENTS_DIR = path.join(process.cwd(), 'data', 'documents');
+const DOCUMENTS_DIR = path.join(
+  process.env.VOICEINVOICE_DATA_DIR || path.join(process.cwd(), 'data'),
+  'documents'
+);
 
 // n8n Ingest Webhook URL
-const N8N_INGEST_URL =
-  process.env.NEXT_PUBLIC_N8N_INGEST_WEBHOOK || 'https://n8n.shadowsinthe.space/webhook/ingest';
+const N8N_INGEST_URL = configuredWebhook(process.env.N8N_INGEST_WEBHOOK);
 
 /**
  * Ensures the documents directory exists.
@@ -63,11 +65,13 @@ export default async function handler(
     return;
   }
 
+  let temporaryFile: string | undefined;
   try {
     ensureDocumentsDir();
 
     // Parse multipart form data
     const form = formidable({
+      maxFiles: 1,
       maxFileSize: 50 * 1024 * 1024, // 50MB max
     });
 
@@ -79,6 +83,7 @@ export default async function handler(
       return;
     }
 
+    temporaryFile = file.filepath;
     // Generate unique document ID
     const documentId = randomUUID();
     const originalFilename = file.originalFilename || 'document';
@@ -101,52 +106,42 @@ export default async function handler(
     };
     fs.writeFileSync(metadataPath, JSON.stringify(metadata, null, 2));
 
-    console.log(`[Upload] Document stored locally: ${storedFilename} (${file.size} bytes)`);
-
-    // Forward to n8n for vector DB ingestion
     let n8nResponse: unknown = null;
-    try {
-      const formData = new FormData();
-      formData.append('file', fs.createReadStream(file.filepath), {
-        filename: originalFilename,
-        contentType: file.mimetype || 'application/octet-stream',
-      });
-      formData.append('documentId', documentId);
-      formData.append('filename', originalFilename);
-
-      const response = await fetch(N8N_INGEST_URL, {
-        method: 'POST',
-        // @ts-expect-error - FormData types issue
-        body: formData,
-        headers: formData.getHeaders(),
-      });
-
-      if (response.ok) {
-        n8nResponse = await response.json().catch(() => ({ status: 'processed' }));
-        console.log(`[Upload] Document sent to n8n for ingestion: ${originalFilename}`);
-      } else {
-        console.warn(`[Upload] n8n returned ${response.status}: ${await response.text()}`);
+    if (N8N_INGEST_URL) {
+      try {
+        const body = new FormData();
+        body.set(
+          'file',
+          new Blob([new Uint8Array(await fs.promises.readFile(destPath))], {
+            type: file.mimetype || 'application/octet-stream',
+          }),
+          originalFilename
+        );
+        body.set('documentId', documentId);
+        body.set('filename', originalFilename);
+        const response = await fetch(N8N_INGEST_URL, {
+          method: 'POST',
+          body,
+          redirect: 'error',
+          signal: AbortSignal.timeout(30000),
+        });
+        if (response.ok) n8nResponse = await response.json().catch(() => ({ status: 'processed' }));
+      } catch {
+        console.warn('[Upload] Ingestion unavailable');
       }
-    } catch (n8nError) {
-      console.error('[Upload] Failed to send to n8n:', n8nError);
-      // Don't fail the upload if n8n is unreachable
     }
-
-    // Clean up temp file
-    fs.unlink(file.filepath, () => {});
-
     res.status(200).json({
       success: true,
-      message: 'Dokument erfolgreich hochgeladen und zur Verarbeitung gesendet',
+      message: n8nResponse
+        ? 'Dokument gespeichert und zur Verarbeitung gesendet'
+        : 'Dokument lokal gespeichert',
       documentId,
       filename: originalFilename,
       n8nResponse,
     });
-  } catch (error) {
-    console.error('[Upload] Error:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Upload fehlgeschlagen',
-    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Upload fehlgeschlagen' });
+  } finally {
+    if (temporaryFile) await fs.promises.unlink(temporaryFile).catch(() => undefined);
   }
 }

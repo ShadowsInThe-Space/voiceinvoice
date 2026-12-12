@@ -43,11 +43,6 @@ TEXT-TO-SPEECH REGELN (SEHR WICHTIG):
 5. Zahlen in Worten wenn es natürlicher klingt
 6. Schreibe in natürlichen, flüssigen Sätzen die gut vorgelesen werden können`;
 
-// Allow self-signed certificates in development
-if (process.env.NODE_ENV !== 'production') {
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-}
-
 /**
  * Request body for RAG query.
  */

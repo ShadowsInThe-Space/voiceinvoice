@@ -307,9 +307,14 @@ describe('Database Package', () => {
       setPrismaClientFactory(() => mockClient);
       await connect();
 
-      const health = await healthCheck();
-
-      expect(health.responseTimeMs).toBeGreaterThanOrEqual(50);
+      vi.useFakeTimers();
+      try {
+        const check = healthCheck();
+        await vi.advanceTimersByTimeAsync(50);
+        expect((await check).responseTimeMs).toBe(50);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

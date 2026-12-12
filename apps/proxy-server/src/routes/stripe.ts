@@ -135,7 +135,7 @@ export async function registerStripeRoutes(server: FastifyInstance): Promise<voi
 
     if (!parseResult.success) {
       const errorResponse: ErrorResponse = {
-        error: parseResult.error.errors[0]?.message || 'Invalid request body',
+        error: parseResult.error.issues[0]?.message || 'Invalid request body',
         statusCode: 400,
       };
       return reply.status(400).send(errorResponse);

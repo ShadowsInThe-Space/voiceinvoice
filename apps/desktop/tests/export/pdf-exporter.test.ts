@@ -422,7 +422,9 @@ describe('PDFExporter', () => {
     it('should render logo if logoBase64 is provided', async () => {
       const { jsPDF } = await import('jspdf');
       const mockJsPDFInstance = new jsPDF();
-      (jsPDF as unknown as ReturnType<typeof vi.fn>).mockReturnValue(mockJsPDFInstance);
+      (jsPDF as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
+        return mockJsPDFInstance;
+      });
 
       const options: PDFExportOptions = {
         invoice: createTestInvoice(),
@@ -448,7 +450,9 @@ describe('PDFExporter', () => {
     it('should detect JPEG format from base64', async () => {
       const { jsPDF } = await import('jspdf');
       const mockJsPDFInstance = new jsPDF();
-      (jsPDF as unknown as ReturnType<typeof vi.fn>).mockReturnValue(mockJsPDFInstance);
+      (jsPDF as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
+        return mockJsPDFInstance;
+      });
 
       const options: PDFExportOptions = {
         invoice: createTestInvoice(),
@@ -593,31 +597,30 @@ describe('PDFExporter', () => {
       const mockAddImage = vi.fn();
 
       // Get the mock instance and add addImage mock
-      vi.mocked(jsPDF).mockImplementation(
-        () =>
-          ({
-            setFontSize: vi.fn().mockReturnThis(),
-            setFont: vi.fn().mockReturnThis(),
-            text: vi.fn().mockReturnThis(),
-            line: vi.fn().mockReturnThis(),
-            rect: vi.fn().mockReturnThis(),
-            setDrawColor: vi.fn().mockReturnThis(),
-            setFillColor: vi.fn().mockReturnThis(),
-            setTextColor: vi.fn().mockReturnThis(),
-            setLineDashPattern: vi.fn().mockReturnThis(),
-            splitTextToSize: vi.fn().mockImplementation((text: string) => [text]),
-            addPage: vi.fn().mockReturnThis(),
-            getTextWidth: vi.fn().mockReturnValue(50),
-            addImage: mockAddImage,
-            internal: {
-              pageSize: {
-                getWidth: () => 210,
-                getHeight: () => 297,
-              },
+      vi.mocked(jsPDF).mockImplementation(function () {
+        return {
+          setFontSize: vi.fn().mockReturnThis(),
+          setFont: vi.fn().mockReturnThis(),
+          text: vi.fn().mockReturnThis(),
+          line: vi.fn().mockReturnThis(),
+          rect: vi.fn().mockReturnThis(),
+          setDrawColor: vi.fn().mockReturnThis(),
+          setFillColor: vi.fn().mockReturnThis(),
+          setTextColor: vi.fn().mockReturnThis(),
+          setLineDashPattern: vi.fn().mockReturnThis(),
+          splitTextToSize: vi.fn().mockImplementation((text: string) => [text]),
+          addPage: vi.fn().mockReturnThis(),
+          getTextWidth: vi.fn().mockReturnValue(50),
+          addImage: mockAddImage,
+          internal: {
+            pageSize: {
+              getWidth: () => 210,
+              getHeight: () => 297,
             },
-            output: vi.fn().mockReturnValue(new ArrayBuffer(100)),
-          }) as unknown as ReturnType<typeof jsPDF>
-      );
+          },
+          output: vi.fn().mockReturnValue(new ArrayBuffer(100)),
+        } as unknown as ReturnType<typeof jsPDF>;
+      });
 
       const companyInfoWithLogo = createTestCompanyInfo({
         logoBase64:
@@ -639,31 +642,30 @@ describe('PDFExporter', () => {
       const { jsPDF } = await import('jspdf');
       const mockAddImage = vi.fn();
 
-      vi.mocked(jsPDF).mockImplementation(
-        () =>
-          ({
-            setFontSize: vi.fn().mockReturnThis(),
-            setFont: vi.fn().mockReturnThis(),
-            text: vi.fn().mockReturnThis(),
-            line: vi.fn().mockReturnThis(),
-            rect: vi.fn().mockReturnThis(),
-            setDrawColor: vi.fn().mockReturnThis(),
-            setFillColor: vi.fn().mockReturnThis(),
-            setTextColor: vi.fn().mockReturnThis(),
-            setLineDashPattern: vi.fn().mockReturnThis(),
-            splitTextToSize: vi.fn().mockImplementation((text: string) => [text]),
-            addPage: vi.fn().mockReturnThis(),
-            getTextWidth: vi.fn().mockReturnValue(50),
-            addImage: mockAddImage,
-            internal: {
-              pageSize: {
-                getWidth: () => 210,
-                getHeight: () => 297,
-              },
+      vi.mocked(jsPDF).mockImplementation(function () {
+        return {
+          setFontSize: vi.fn().mockReturnThis(),
+          setFont: vi.fn().mockReturnThis(),
+          text: vi.fn().mockReturnThis(),
+          line: vi.fn().mockReturnThis(),
+          rect: vi.fn().mockReturnThis(),
+          setDrawColor: vi.fn().mockReturnThis(),
+          setFillColor: vi.fn().mockReturnThis(),
+          setTextColor: vi.fn().mockReturnThis(),
+          setLineDashPattern: vi.fn().mockReturnThis(),
+          splitTextToSize: vi.fn().mockImplementation((text: string) => [text]),
+          addPage: vi.fn().mockReturnThis(),
+          getTextWidth: vi.fn().mockReturnValue(50),
+          addImage: mockAddImage,
+          internal: {
+            pageSize: {
+              getWidth: () => 210,
+              getHeight: () => 297,
             },
-            output: vi.fn().mockReturnValue(new ArrayBuffer(100)),
-          }) as unknown as ReturnType<typeof jsPDF>
-      );
+          },
+          output: vi.fn().mockReturnValue(new ArrayBuffer(100)),
+        } as unknown as ReturnType<typeof jsPDF>;
+      });
 
       const options: PDFExportOptions = {
         invoice: createTestInvoice(),
@@ -681,31 +683,30 @@ describe('PDFExporter', () => {
       const { jsPDF } = await import('jspdf');
       const mockAddImage = vi.fn();
 
-      vi.mocked(jsPDF).mockImplementation(
-        () =>
-          ({
-            setFontSize: vi.fn().mockReturnThis(),
-            setFont: vi.fn().mockReturnThis(),
-            text: vi.fn().mockReturnThis(),
-            line: vi.fn().mockReturnThis(),
-            rect: vi.fn().mockReturnThis(),
-            setDrawColor: vi.fn().mockReturnThis(),
-            setFillColor: vi.fn().mockReturnThis(),
-            setTextColor: vi.fn().mockReturnThis(),
-            setLineDashPattern: vi.fn().mockReturnThis(),
-            splitTextToSize: vi.fn().mockImplementation((text: string) => [text]),
-            addPage: vi.fn().mockReturnThis(),
-            getTextWidth: vi.fn().mockReturnValue(50),
-            addImage: mockAddImage,
-            internal: {
-              pageSize: {
-                getWidth: () => 210,
-                getHeight: () => 297,
-              },
+      vi.mocked(jsPDF).mockImplementation(function () {
+        return {
+          setFontSize: vi.fn().mockReturnThis(),
+          setFont: vi.fn().mockReturnThis(),
+          text: vi.fn().mockReturnThis(),
+          line: vi.fn().mockReturnThis(),
+          rect: vi.fn().mockReturnThis(),
+          setDrawColor: vi.fn().mockReturnThis(),
+          setFillColor: vi.fn().mockReturnThis(),
+          setTextColor: vi.fn().mockReturnThis(),
+          setLineDashPattern: vi.fn().mockReturnThis(),
+          splitTextToSize: vi.fn().mockImplementation((text: string) => [text]),
+          addPage: vi.fn().mockReturnThis(),
+          getTextWidth: vi.fn().mockReturnValue(50),
+          addImage: mockAddImage,
+          internal: {
+            pageSize: {
+              getWidth: () => 210,
+              getHeight: () => 297,
             },
-            output: vi.fn().mockReturnValue(new ArrayBuffer(100)),
-          }) as unknown as ReturnType<typeof jsPDF>
-      );
+          },
+          output: vi.fn().mockReturnValue(new ArrayBuffer(100)),
+        } as unknown as ReturnType<typeof jsPDF>;
+      });
 
       const companyInfoWithLogo = createTestCompanyInfo({
         logoBase64:

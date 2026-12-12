@@ -14,10 +14,12 @@ import userEvent from '@testing-library/user-event';
 
 // Mock next/router
 const mockPush = vi.fn();
+const events = { on: vi.fn(), off: vi.fn() };
 vi.mock('next/router', () => ({
   useRouter: vi.fn(() => ({
     push: mockPush,
     pathname: '/dashboard',
+    events,
   })),
 }));
 
@@ -27,9 +29,36 @@ import DashboardPage from '../../src/pages/dashboard';
 describe('Dashboard Page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/analytics/kpis')
+        return Response.json({
+          success: true,
+          data: {
+            totalRevenue: 100,
+            revenueTrend: 4,
+            activeCustomers: 2,
+            totalInvoices: 2,
+            pendingInvoices: 1,
+          },
+        });
+      if (url !== '/api/invoices/list?limit=5') throw new Error('Unexpected request');
+      return Response.json({
+        success: true,
+        invoices: ['Kunde A', 'Kunde B'].map((customerName, i) => ({
+          customerName,
+          id: String(i),
+          invoiceNumber: 'RE-2025-00' + (i + 1),
+          customerId: String(i),
+          grossAmount: 100,
+          status: i === 0 ? 'PAID' : 'PENDING',
+          createdAt: '2025-01-15T12:00:00Z',
+        })),
+      });
+    });
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -193,6 +222,7 @@ describe('Dashboard Page', () => {
     });
 
     afterEach(() => {
+      vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
 

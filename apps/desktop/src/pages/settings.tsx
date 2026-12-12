@@ -7,6 +7,12 @@
  */
 
 import React, { useState, useEffect, useCallback, FormEvent } from 'react';
+import {
+  getWebhookConfig,
+  isValidWebhookUrl,
+  saveWebhookConfig,
+  WEBHOOK_STORAGE_KEYS,
+} from '../lib/webhook/webhook-client';
 
 /**
  * Verfuegbare Locale-Optionen.
@@ -50,6 +56,9 @@ export default function SettingsPage(): React.ReactElement {
   const [locale, setLocale] = useState('de-DE');
   const [ttsVoice, setTtsVoice] = useState('de-DE-Wavenet-C');
   const [ttsRate, setTtsRate] = useState(1.0);
+  const [webhookError, setWebhookError] = useState('');
+  const [webhookEnabled, setWebhookEnabled] = useState(false);
+  const [backupUrl, setBackupUrl] = useState('');
   const [n8nWebhookUrl, setN8nWebhookUrl] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
 
@@ -65,7 +74,10 @@ export default function SettingsPage(): React.ReactElement {
     const savedLocale = localStorage.getItem(STORAGE_KEYS.locale);
     const savedVoice = localStorage.getItem(STORAGE_KEYS.ttsVoice);
     const savedRate = localStorage.getItem(STORAGE_KEYS.ttsRate);
-    const savedWebhook = localStorage.getItem(STORAGE_KEYS.n8nWebhookUrl);
+    const config = getWebhookConfig();
+    setWebhookEnabled(config.enabled);
+    setBackupUrl(config.backupUrl || '');
+    const savedWebhook = config.url || localStorage.getItem(STORAGE_KEYS.n8nWebhookUrl);
 
     if (savedApiKey) setApiKey(savedApiKey);
     if (savedLocale) setLocale(savedLocale);
@@ -83,6 +95,14 @@ export default function SettingsPage(): React.ReactElement {
     setShowApiKey((prev) => !prev);
   }, []);
 
+  const validateWebhooks = useCallback(() => {
+    const valid =
+      !webhookEnabled ||
+      (isValidWebhookUrl(n8nWebhookUrl) && (!backupUrl || isValidWebhookUrl(backupUrl)));
+    setWebhookError(valid ? '' : 'Ungueltige Webhook URL');
+    return valid;
+  }, [webhookEnabled, n8nWebhookUrl, backupUrl]);
+
   /**
    * Validiert das Formular.
    *
@@ -93,9 +113,10 @@ export default function SettingsPage(): React.ReactElement {
       setErrorMessage('API Key ist erforderlich');
       return false;
     }
+    if (!validateWebhooks()) return false;
     setErrorMessage('');
     return true;
-  }, [apiKey]);
+  }, [apiKey, validateWebhooks]);
 
   /**
    * Speichert die Einstellungen in `localStorage`.
@@ -118,6 +139,7 @@ export default function SettingsPage(): React.ReactElement {
         localStorage.setItem(STORAGE_KEYS.locale, locale);
         localStorage.setItem(STORAGE_KEYS.ttsVoice, ttsVoice);
         localStorage.setItem(STORAGE_KEYS.ttsRate, ttsRate.toString());
+        saveWebhookConfig({ enabled: webhookEnabled, url: n8nWebhookUrl, backupUrl });
         if (n8nWebhookUrl) {
           localStorage.setItem(STORAGE_KEYS.n8nWebhookUrl, n8nWebhookUrl);
         } else {
@@ -137,7 +159,7 @@ export default function SettingsPage(): React.ReactElement {
         setIsSaving(false);
       }
     },
-    [apiKey, locale, ttsVoice, ttsRate, n8nWebhookUrl, validateForm]
+    [apiKey, locale, ttsVoice, ttsRate, n8nWebhookUrl, webhookEnabled, backupUrl, validateForm]
   );
 
   /**
@@ -170,6 +192,10 @@ export default function SettingsPage(): React.ReactElement {
     localStorage.removeItem(STORAGE_KEYS.ttsRate);
     localStorage.removeItem(STORAGE_KEYS.n8nWebhookUrl);
 
+    for (const key of Object.values(WEBHOOK_STORAGE_KEYS)) localStorage.removeItem(key);
+    setWebhookError('');
+    setWebhookEnabled(false);
+    setBackupUrl('');
     // Reset form to defaults
     setApiKey('');
     setLocale('de-DE');
@@ -185,7 +211,7 @@ export default function SettingsPage(): React.ReactElement {
     <div className="max-w-2xl">
       <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">Einstellungen</h1>
 
-      <form role="form" onSubmit={handleSave} className="space-y-8">
+      <form noValidate role="form" onSubmit={handleSave} className="space-y-8">
         {/* API Configuration Section */}
         <section role="group" aria-labelledby="api-section">
           <h2 id="api-section" className="text-lg font-medium text-gray-900 dark:text-white mb-4">
@@ -236,9 +262,20 @@ export default function SettingsPage(): React.ReactElement {
             id="integration-section"
             className="text-lg font-medium text-gray-900 dark:text-white mb-4"
           >
-            Integration
+            Automatisierung &amp; Webhooks
           </h2>
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 space-y-4">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={webhookEnabled}
+                onChange={(e) => {
+                  setWebhookEnabled(e.target.checked);
+                  setWebhookError('');
+                }}
+              />
+              Webhooks aktivieren
+            </label>
             <div>
               <label
                 htmlFor="n8nWebhookUrl"
@@ -249,6 +286,8 @@ export default function SettingsPage(): React.ReactElement {
               <input
                 type="url"
                 id="n8nWebhookUrl"
+                disabled={!webhookEnabled}
+                onBlur={validateWebhooks}
                 value={n8nWebhookUrl}
                 onChange={(e) => setN8nWebhookUrl(e.target.value)}
                 placeholder="https://n8n.example.com/webhook/..."
@@ -258,6 +297,18 @@ export default function SettingsPage(): React.ReactElement {
                 URL fuer den n8n Webhook, an den Daten gesendet werden sollen
               </p>
             </div>
+            <label className="block text-sm font-medium">
+              Backup Webhook URL
+              <input
+                type="url"
+                disabled={!webhookEnabled}
+                onBlur={validateWebhooks}
+                value={backupUrl}
+                onChange={(e) => setBackupUrl(e.target.value)}
+                className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm"
+              />
+            </label>
+            {webhookError && <p role="alert">{webhookError}</p>}
           </div>
         </section>
 
