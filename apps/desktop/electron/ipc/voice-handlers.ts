@@ -9,6 +9,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { app } from 'electron';
+import { randomUUID } from 'node:crypto';
 
 /**
  * Voice recording metadata.
@@ -65,9 +66,7 @@ export async function getRecordingsDir(): Promise<string> {
  * @returns {string} Unique ID
  */
 function generateRecordingId(): string {
-  const timestamp = Date.now().toString(36);
-  const random = Math.random().toString(36).substring(2, 8);
-  return `rec-${timestamp}-${random}`;
+  return 'rec-' + randomUUID();
 }
 
 /**
@@ -111,7 +110,7 @@ export async function saveRecording(
 
     // Write audio data to file
     const buffer = Buffer.from(audioData);
-    await fs.writeFile(filePath, buffer);
+    await fs.writeFile(filePath, buffer, { flag: 'wx', mode: 0o600 });
 
     const metadata: RecordingMetadata = {
       id,
@@ -134,6 +133,19 @@ export async function saveRecording(
   }
 }
 
+async function recordingPath(input: string): Promise<string | undefined> {
+  const directory = await getRecordingsDir();
+  if (typeof input !== 'string' || !path.isAbsolute(input)) return undefined;
+  const resolved = path.resolve(input);
+  if (
+    path.dirname(resolved) !== directory ||
+    !/^rec-[a-z0-9-]+\.(webm|ogg|m4a|wav|audio)$/i.test(path.basename(resolved))
+  )
+    return undefined;
+  const stat = await fs.lstat(resolved);
+  return stat.isFile() ? resolved : undefined;
+}
+
 /**
  * Deletes a recording from disk.
  *
@@ -142,7 +154,9 @@ export async function saveRecording(
  */
 export async function deleteRecording(filePath: string): Promise<boolean> {
   try {
-    await fs.unlink(filePath);
+    const recording = await recordingPath(filePath);
+    if (!recording) return false;
+    await fs.unlink(recording);
     return true;
   } catch {
     return false;
@@ -194,7 +208,8 @@ export async function listRecordings(): Promise<RecordingMetadata[]> {
  */
 export async function readRecording(filePath: string): Promise<Buffer | null> {
   try {
-    return await fs.readFile(filePath);
+    const recording = await recordingPath(filePath);
+    return recording ? await fs.readFile(recording) : null;
   } catch {
     return null;
   }

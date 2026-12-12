@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
   DATABASE_URL: 'file:./prisma/data/voiceinvoice.db'
 
 permissions:
@@ -53,7 +53,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 8
+          version: 8.15.0
 
       - name: Get pnpm store directory
         shell: bash
@@ -71,8 +71,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate Prisma clients
+        run: pnpm db:generate
+
       - name: Build shared packages
-        run: pnpm build --filter=@voiceinvoice/shared-types --filter=@voiceinvoice/privacy-engine --filter=@voiceinvoice/database --filter=@voiceinvoice/ai-orchestrator
+        run: pnpm build --filter="./packages/*"
 
       # Linux-specific: Install additional dependencies
       - name: Install Linux dependencies
@@ -80,21 +83,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-0 libnotify-dev libnss3 libxss1 libasound2t64
-
-      # Generate Prisma client (required for electron build)
-      - name: Generate Prisma client
-        working-directory: apps/desktop
-        run: pnpm exec prisma generate
-
-      # Initialize database with seed data
-      - name: Setup database with seed data
-        working-directory: apps/desktop
-        env:
-          DATABASE_URL: 'file:./prisma/data/voiceinvoice.db'
-        run: |
-          mkdir -p prisma/data
-          pnpm exec prisma db push --skip-generate
-          pnpm exec tsx prisma/seed.ts
 
       # Build Electron main process
       - name: Build Electron
@@ -111,7 +99,9 @@ jobs:
       # Prepare standalone
       - name: Prepare standalone
         working-directory: apps/desktop
-        run: node scripts/prepare-standalone.mjs
+        run: |
+          node scripts/e2e/test_package_data.mjs
+          node scripts/prepare-standalone.mjs
 
       # Build installers
       - name: Build installer

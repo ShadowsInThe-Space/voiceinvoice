@@ -91,15 +91,14 @@ describe('useVoiceRecording', () => {
 
       vi.mocked(
         await import('../../src/lib/voice/audio-recorder')
-      ).AudioRecorder.mockImplementationOnce(
-        () =>
-          ({
-            start: vi.fn().mockRejectedValue(mockError),
-            getState: vi.fn().mockReturnValue('IDLE'),
-            getDuration: vi.fn().mockReturnValue(0),
-            onStateChange: vi.fn(),
-          }) as unknown as ReturnType<typeof vi.fn>
-      );
+      ).AudioRecorder.mockImplementationOnce(function () {
+        return {
+          start: vi.fn().mockRejectedValue(mockError),
+          getState: vi.fn().mockReturnValue('IDLE'),
+          getDuration: vi.fn().mockReturnValue(0),
+          onStateChange: vi.fn(),
+        } as unknown as ReturnType<typeof vi.fn>;
+      });
 
       const { result } = renderHook(() => useVoiceRecording());
 

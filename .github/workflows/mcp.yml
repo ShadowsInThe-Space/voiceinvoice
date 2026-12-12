@@ -1,0 +1,46 @@
+name: VoiceInvoice MCP
+on:
+  pull_request:
+    paths:
+      - 'apps/mcp-server/**'
+      - 'apps/desktop/prisma/schema.prisma'
+      - 'packages/financial-engine/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/mcp.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.20.2'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Generate the desktop client and build both packages and the image
+        run: apps/mcp-server/scripts/build-image.sh
+      - name: Verify the MCP packages
+        run: |
+          pnpm --filter '@voiceinvoice/mcp-server...' run lint
+          pnpm --filter '@voiceinvoice/mcp-server...' run typecheck
+          pnpm --filter '@voiceinvoice/mcp-server...' run test --coverage
+      - name: Test stdio, synthetic Neobox responses and the isolated container
+        working-directory: apps/mcp-server
+        run: |
+          node scripts/smoke.mjs
+          node scripts/smoke-database.mjs
+          node scripts/test-neobox.mjs
+          node scripts/smoke.mjs voiceinvoice-mcp:local
+          node scripts/smoke-database.mjs voiceinvoice-mcp:local

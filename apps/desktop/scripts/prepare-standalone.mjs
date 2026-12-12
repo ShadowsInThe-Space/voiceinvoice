@@ -7,13 +7,15 @@
  * @see https://nextjs.org/docs/pages/api-reference/next-config-js/output
  */
 
-import { cpSync, existsSync, mkdirSync } from 'fs';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 const standaloneDir = join(process.cwd(), '.next', 'standalone');
 const staticDir = join(process.cwd(), '.next', 'static');
 const publicDir = join(process.cwd(), 'public');
-const prismaDataDir = join(process.cwd(), 'prisma', 'data');
+const require = createRequire(import.meta.url);
 
 // In a monorepo, the app directory structure is preserved
 const standaloneAppDir = join(standaloneDir, 'apps', 'desktop');
@@ -22,7 +24,9 @@ console.log('Preparing standalone build...');
 
 // Verify standalone directory exists
 if (!existsSync(standaloneDir)) {
-  console.error('Error: Standalone directory not found. Make sure next.config.js has output: "standalone"');
+  console.error(
+    'Error: Standalone directory not found. Make sure next.config.js has output: "standalone"'
+  );
   process.exit(1);
 }
 
@@ -41,12 +45,18 @@ if (existsSync(staticDir)) {
   cpSync(staticDir, destStatic, { recursive: true });
 }
 
-// Copy prisma/data (SQLite database with seed data) to standalone app directory
-if (existsSync(prismaDataDir)) {
-  const destPrismaData = join(standaloneAppDir, 'prisma', 'data');
-  console.log('Copying prisma/data/ (database) to standalone/apps/desktop/prisma/data/...');
-  mkdirSync(join(standaloneAppDir, 'prisma'), { recursive: true });
-  cpSync(prismaDataDir, destPrismaData, { recursive: true });
-}
+// Next can trace files referenced by the document route into the build output.
+rmSync(join(standaloneAppDir, 'data', 'documents'), { recursive: true, force: true });
+
+// Build an empty database from the schema. Never distribute the developer's data directory.
+const data = join(standaloneAppDir, 'prisma', 'data');
+rmSync(data, { recursive: true, force: true });
+mkdirSync(data, { recursive: true });
+const database = join(data, 'voiceinvoice.db');
+writeFileSync(database, '', { mode: 0o600 });
+execFileSync(process.execPath, [require.resolve('prisma'), 'db', 'push', '--skip-generate'], {
+  env: { ...process.env, DATABASE_URL: 'file:' + database },
+  stdio: 'inherit',
+});
 
 console.log('Standalone preparation complete.');

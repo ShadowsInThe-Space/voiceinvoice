@@ -8,9 +8,7 @@
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { PrismaClient } from '@/generated/prisma';
-
-const prisma = new PrismaClient();
+import { prisma } from '@/lib/server/prisma';
 
 /**
  * Timeline invoice for payment timeline.

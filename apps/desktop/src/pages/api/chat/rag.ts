@@ -8,11 +8,9 @@
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { completeOnNeobox, embedOnNeobox } from '@/lib/server/neobox';
 import { createClient } from '@supabase/supabase-js';
-import { PrismaClient } from '@/generated/prisma';
-
-const prisma = new PrismaClient();
+import { prisma } from '@/lib/server/prisma';
 
 /**
  * Finanz-Guru System Instruction for the AI assistant.
@@ -42,11 +40,6 @@ TEXT-TO-SPEECH REGELN (SEHR WICHTIG):
 4. Keine Emojis oder Sonderzeichen verwenden
 5. Zahlen in Worten wenn es natürlicher klingt
 6. Schreibe in natürlichen, flüssigen Sätzen die gut vorgelesen werden können`;
-
-// Allow self-signed certificates in development
-if (process.env.NODE_ENV !== 'production') {
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-}
 
 /**
  * Request body for RAG query.
@@ -113,66 +106,37 @@ export default async function handler(
   }
 
   try {
-    // Get environment variables (env only, no hardcoded fallback)
-    const geminiApiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
-
-    const supabaseUrl =
-      process.env.SUPABASE_URL ||
-      process.env.NEXT_PUBLIC_SUPABASE_URL ||
-      'https://supabase.shadowsinthe.space';
-
+    const embeddingModel = process.env.NEOBOX_EMBEDDING_MODEL;
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    let matches: Array<{
+      id: string;
+      content: string;
+      metadata: Record<string, unknown>;
+      similarity: number;
+    }> = [];
+    if (embeddingModel && supabaseUrl && supabaseKey) {
+      try {
+        const queryEmbedding = await embedOnNeobox(query, embeddingModel);
+        const supabase = createClient(supabaseUrl, supabaseKey);
+        const { data, error: searchError } = await supabase.rpc('match_documents', {
+          query_embedding: queryEmbedding,
+          match_threshold: 0.7,
+          match_count: maxDocuments,
+        });
 
-    if (!geminiApiKey) {
-      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured' });
-    }
-    if (!supabaseKey) {
-      return res.status(500).json({ error: 'SUPABASE_ANON_KEY is not configured' });
-    }
-
-    console.log('[RAG API] Using Supabase URL:', supabaseUrl);
-
-    // Initialize clients
-    const genAI = new GoogleGenerativeAI(geminiApiKey);
-    const supabase = createClient(supabaseUrl, supabaseKey);
-
-    // Step 1: Generate embedding for user query
-    const embeddingModel = genAI.getGenerativeModel({ model: 'text-embedding-004' });
-    const embeddingResult = await embeddingModel.embedContent(query);
-    const queryEmbedding = embeddingResult.embedding.values;
-
-    // Step 2: Search Supabase vector database
-    let matches: any[] = [];
-    let useDirectGemini = false;
-
-    try {
-      const { data, error: searchError } = await supabase.rpc('match_documents', {
-        query_embedding: queryEmbedding,
-        match_threshold: 0.7,
-        match_count: maxDocuments,
-      });
-
-      if (searchError) {
-        console.warn(
-          '[RAG API] Supabase search error, falling back to direct Gemini:',
-          searchError
-        );
-        useDirectGemini = true;
-      } else {
-        matches = data || [];
+        if (!searchError) matches = data ?? [];
+      } catch {
+        console.warn('[RAG API] Vector search unavailable');
       }
-    } catch (supabaseError) {
-      console.warn('[RAG API] Supabase unavailable, using direct Gemini:', supabaseError);
-      useDirectGemini = true;
     }
-
-    // Fallback: Query local database and use Gemini
-    if (useDirectGemini || matches.length === 0) {
+    if (matches.length === 0) {
       // Fetch local database analytics for context
       let localContext = '';
       try {
         // Get all invoices with customer info
         const invoices = await prisma.invoice.findMany({
+          where: { deletedAt: null },
           include: { customer: true },
           orderBy: { createdAt: 'desc' },
         });
@@ -226,10 +190,7 @@ export default async function handler(
 
           return {
             name: c.name,
-            email: c.email || 'keine E-Mail',
-            phone: c.phone || 'kein Telefon',
             city: c.city || 'keine Stadt',
-            taxId: c.taxId || 'keine USt-IdNr',
             invoiceCount: c.invoices.length,
             paidCount: paid.length,
             openCount: open.length,
@@ -254,7 +215,7 @@ Top 10 Kunden nach Umsatz:
 ${topCustomers.map((c, i) => `${i + 1}. ${c.name}: ${c.total.toFixed(2)} EUR (${c.invoiceCount} Rechnungen)`).join('\n')}
 
 Alle Kunden mit Details:
-${customerDetails.map((c) => `- ${c.name} (${c.city}): ${c.invoiceCount} Rechnungen, ${c.totalPaid.toFixed(2)} EUR bezahlt, ${c.totalOpen.toFixed(2)} EUR offen${c.overdueCount > 0 ? `, ${c.overdueCount} überfällig` : ''}, Kontakt: ${c.email}, ${c.phone}`).join('\n')}
+${customerDetails.map((c) => `- ${c.name} (${c.city}): ${c.invoiceCount} Rechnungen, ${c.totalPaid.toFixed(2)} EUR bezahlt, ${c.totalOpen.toFixed(2)} EUR offen${c.overdueCount > 0 ? `, ${c.overdueCount} überfällig` : ''}`).join('\n')}
 
 Letzte 5 Rechnungen:
 ${invoices
@@ -265,12 +226,10 @@ ${invoices
   )
   .join('\n')}
 `;
-      } catch (dbError) {
-        console.warn('[RAG API] Local DB query failed:', dbError);
+      } catch {
+        console.warn('[RAG API] Local DB query failed');
         localContext = 'Lokale Datenbank nicht verfügbar.';
       }
-
-      const chatModel = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
 
       const directPrompt = `${FINANZ_GURU_INSTRUCTION}
 
@@ -281,8 +240,7 @@ BENUTZERANFRAGE: ${query}
 
 DEINE ANTWORT:`;
 
-      const result = await chatModel.generateContent(directPrompt);
-      const answer = result.response.text().trim();
+      const answer = (await completeOnNeobox(directPrompt)).trim();
 
       res.status(200).json({
         answer,
@@ -292,28 +250,9 @@ DEINE ANTWORT:`;
       return;
     }
 
-    // Step 3: Build context from search results
-    const sources = (matches || []).map((doc: any) => ({
-      id: doc.id,
-      content: doc.content,
-      metadata: doc.metadata,
-      similarity: doc.similarity,
-    }));
-
-    if (sources.length === 0) {
-      // No documents found
-      res.status(200).json({
-        answer:
-          'Ich konnte keine relevanten Rechnungen oder Dokumente zu Ihrer Frage finden. Bitte stellen Sie sicher, dass Daten vorhanden sind.',
-        sources: [],
-        latencyMs: Date.now() - startTime,
-      });
-      return;
-    }
-
     // Build context text
-    const contextText = sources
-      .map((doc: any, idx: number) => {
+    const contextText = matches
+      .map((doc, idx) => {
         const meta = doc.metadata as {
           invoiceNumber?: string;
           customerName?: string;
@@ -330,8 +269,7 @@ Details: ${doc.content}
       })
       .join('\n\n');
 
-    // Step 4: Generate answer with Gemini
-    const chatModel = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
+    // Step 4: Generate answer on the self-hosted model
     const prompt = `${FINANZ_GURU_INSTRUCTION}
 
 RELEVANTE DOKUMENTE:
@@ -341,11 +279,10 @@ BENUTZERANFRAGE: ${query}
 
 DEINE ANTWORT:`;
 
-    const result = await chatModel.generateContent(prompt);
-    const answer = result.response.text().trim();
+    const answer = (await completeOnNeobox(prompt)).trim();
 
     // Map sources for response
-    const responseSources = sources.map((source: any) => {
+    const responseSources = matches.map((source) => {
       const meta = source.metadata as {
         invoiceNumber?: string;
         customerName?: string;
@@ -368,15 +305,7 @@ DEINE ANTWORT:`;
       sources: responseSources,
       latencyMs: Date.now() - startTime,
     });
-  } catch (error) {
-    console.error('[RAG API] Error:', error);
-
-    const errorMessage = error instanceof Error ? error.message : 'RAG query failed';
-
-    // Don't expose internal errors in production
-    const sanitizedMessage =
-      process.env.NODE_ENV === 'production' ? 'Chat service temporarily unavailable' : errorMessage;
-
-    res.status(500).json({ error: sanitizedMessage });
+  } catch {
+    res.status(503).json({ error: 'Chat service temporarily unavailable' });
   }
 }

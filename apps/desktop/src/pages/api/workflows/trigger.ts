@@ -7,6 +7,7 @@
  * @module api/workflows/trigger
  */
 
+import { configuredWebhook } from '@/lib/server/webhook';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
 /**
@@ -25,21 +26,6 @@ const WORKFLOW_ENDPOINTS: Record<string, string | undefined> = {
   // Mapped from voice command intents
   WORKFLOW_RECHNUNGSEINGANG: process.env.N8N_WEBHOOK_RECHNUNGSEINGANG,
   WORKFLOW_MAHNWESEN: process.env.N8N_WEBHOOK_MAHNWESEN,
-};
-
-/**
- * Fallback URLs for development (Hetzner server).
- */
-const FALLBACK_BASE_URL = 'https://n8n.shadowsinthe.space';
-const FALLBACK_ENDPOINTS: Record<string, string> = {
-  // Matching active workflows on n8n server
-  RECHNUNGSEINGANG: `${FALLBACK_BASE_URL}/webhook/rechnungseingang`,
-  MAHNWESEN: `${FALLBACK_BASE_URL}/webhook/mahnwesen`,
-  CHAT: `${FALLBACK_BASE_URL}/webhook/chat`,
-  INGEST: `${FALLBACK_BASE_URL}/webhook/ingest`,
-  // Voice command intent mappings
-  WORKFLOW_RECHNUNGSEINGANG: `${FALLBACK_BASE_URL}/webhook/rechnungseingang`,
-  WORKFLOW_MAHNWESEN: `${FALLBACK_BASE_URL}/webhook/mahnwesen`,
 };
 
 /**
@@ -69,6 +55,8 @@ interface TriggerResponse {
  * POST /api/workflows/trigger
  * Body: { workflow, payload }
  * Returns: { success, message, data?, error?, executionTimeMs }
+ * @param req
+ * @param res
  */
 export default async function handler(
   req: NextApiRequest,
@@ -84,7 +72,7 @@ export default async function handler(
   }
 
   const startTime = Date.now();
-  const { workflow, payload = {} }: TriggerRequest = req.body;
+  const { workflow, payload = {} }: TriggerRequest = req.body ?? {};
 
   // Validate workflow type
   if (!workflow || typeof workflow !== 'string') {
@@ -96,8 +84,7 @@ export default async function handler(
     return;
   }
 
-  // Get webhook URL (from env or fallback)
-  const webhookUrl = WORKFLOW_ENDPOINTS[workflow] || FALLBACK_ENDPOINTS[workflow];
+  const webhookUrl = configuredWebhook(WORKFLOW_ENDPOINTS[workflow]);
 
   if (!webhookUrl) {
     res.status(400).json({
@@ -109,12 +96,7 @@ export default async function handler(
     return;
   }
 
-  console.log(`[Workflow API] Triggering ${workflow} at ${webhookUrl}`);
-
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
-
     const response = await fetch(webhookUrl, {
       method: 'POST',
       headers: {
@@ -126,10 +108,9 @@ export default async function handler(
         triggeredAt: new Date().toISOString(),
         ...payload,
       }),
-      signal: controller.signal,
+      signal: AbortSignal.timeout(30000),
+      redirect: 'error',
     });
-
-    clearTimeout(timeoutId);
 
     if (response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -143,33 +124,20 @@ export default async function handler(
       return;
     }
 
-    // HTTP error
-    const errorText = await response.text().catch(() => response.statusText);
-    console.error(`[Workflow API] HTTP ${response.status}: ${errorText}`);
-
     res.status(response.status).json({
       success: false,
-      message: `Workflow fehlgeschlagen: ${response.statusText}`,
-      error: errorText,
+      message: 'Workflow fehlgeschlagen',
+      error: 'HTTP ' + response.status,
       executionTimeMs: Date.now() - startTime,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unbekannter Fehler';
-    console.error(`[Workflow API] Error triggering ${workflow}:`, errorMessage);
-
-    // Detect specific error types
-    let userMessage = `Workflow konnte nicht ausgeführt werden: ${errorMessage}`;
-
-    if (errorMessage.includes('ECONNREFUSED') || errorMessage.includes('fetch failed')) {
-      userMessage = 'n8n Server ist nicht erreichbar. Bitte prüfen Sie die Verbindung.';
-    } else if (errorMessage.includes('aborted') || errorMessage.includes('timeout')) {
-      userMessage = 'Workflow-Ausführung hat zu lange gedauert.';
-    }
-
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
     res.status(500).json({
       success: false,
-      message: userMessage,
-      error: errorMessage,
+      message: timeout
+        ? 'Workflow-Ausführung hat zu lange gedauert.'
+        : 'n8n Server ist nicht erreichbar.',
+      error: timeout ? 'timeout' : 'network',
       executionTimeMs: Date.now() - startTime,
     });
   }

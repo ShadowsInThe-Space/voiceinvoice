@@ -142,7 +142,7 @@ export default function InvoiceDetailPage(): React.ReactElement {
   const [isExporting, setIsExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
 
-  const { speak, speaking, stop } = useSpeechSynthesis();
+  const { speak, speaking, stop } = useSpeechSynthesis({ localOnly: true });
 
   // Load invoice data
   useEffect(() => {

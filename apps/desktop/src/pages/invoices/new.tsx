@@ -21,6 +21,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis';
+import { provisionalInvoiceNumber } from '../../lib/pipeline/invoice-amounts';
 import { PDFExporter } from '../../lib/export/pdf-exporter';
 
 /**
@@ -138,7 +139,7 @@ function formatCurrency(amount: number): string {
  */
 export default function NewInvoicePage(): React.ReactElement {
   const router = useRouter();
-  const { speak } = useSpeechSynthesis();
+  const { speak } = useSpeechSynthesis({ localOnly: true });
 
   // Processing state
   const [processingState, setProcessingState] = useState<
@@ -356,7 +357,24 @@ export default function NewInvoicePage(): React.ReactElement {
     setTranscription(e.target.value);
   }, []);
 
-  const handleEditClick = useCallback(() => setIsEditing(true), []);
+  const handleEditClick = useCallback(() => {
+    if (!invoice) return;
+    setManualForm((previous) => ({
+      ...previous,
+      customerName: invoice.customer.name,
+      customerEmail: invoice.customer.email ?? '',
+      customerPhone: invoice.customer.phone ?? '',
+      customerAddress: invoice.customer.address ?? '',
+      customerCity: invoice.customer.city ?? '',
+      customerZipCode: invoice.customer.zipCode ?? '',
+      customerTaxId: invoice.customer.taxId ?? '',
+      invoiceNumber: invoice.number,
+      taxRate: String(invoice.taxRate),
+      items: invoice.items.map((item) => ({ ...item, unit: item.unit ?? 'Stück' })),
+    }));
+    setIsEditing(true);
+    setIsManualMode(true);
+  }, [invoice]);
 
   const handleSave = useCallback(async () => {
     if (!invoice) return;
@@ -537,31 +555,22 @@ export default function NewInvoicePage(): React.ReactElement {
       const p = typeof item.unitPrice === 'number' ? item.unitPrice : 0;
       subtotal += q * p;
     });
-    const taxRate = parseFloat(manualForm.taxRate) || 19;
+    const taxRate = Number(manualForm.taxRate);
     const taxAmount = subtotal * (taxRate / 100);
     const total = subtotal + taxAmount;
     return { subtotal, taxAmount, total };
   }, [manualForm.items, manualForm.taxRate]);
 
   /**
-   * Generiert eine Rechnungsnummer.
-   */
-  const generateInvoiceNumber = useCallback(() => {
-    const year = new Date().getFullYear();
-    const random = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
-    return `RE-${year}-${random}`;
-  }, []);
-
-  /**
    * Handler fuer das Erstellen der Rechnung aus der manuellen Eingabe.
    */
   const handleManualSubmit = useCallback(() => {
     const { subtotal, taxAmount, total } = manualTotals;
-    const taxRate = parseFloat(manualForm.taxRate) || 19;
+    const taxRate = Number(manualForm.taxRate);
 
     const newInvoice: Invoice = {
       id: 'inv-new-' + Date.now(),
-      number: manualForm.invoiceNumber || generateInvoiceNumber(),
+      number: manualForm.invoiceNumber || provisionalInvoiceNumber(),
       customerId: 'c-manual',
       customer: {
         id: 'c-manual',
@@ -595,9 +604,11 @@ export default function NewInvoicePage(): React.ReactElement {
     };
 
     setInvoice(newInvoice);
-    setTranscription(
-      `Manuelle Eingabe: ${manualForm.customerName} - ${manualForm.items.length} Positionen`
-    );
+    setIsEditing(false);
+    if (!isEditing)
+      setTranscription(
+        `Manuelle Eingabe: ${manualForm.customerName} - ${manualForm.items.length} Positionen`
+      );
     setConfidence(1.0);
     setProcessingState('complete');
 
@@ -605,13 +616,14 @@ export default function NewInvoicePage(): React.ReactElement {
     speak(
       `Rechnung für ${manualForm.customerName} mit ${manualForm.items.length} Positionen über ${formatCurrency(manualTotals.total)} erstellt.`
     );
-  }, [manualForm]);
+  }, [manualForm, manualTotals, isEditing, speak]);
 
   /**
    * Wechselt zwischen Sprach- und manuellem Modus.
    */
   const handleToggleMode = useCallback(() => {
     setIsManualMode((prev) => !prev);
+    setIsEditing(false);
     // Reset state when switching modes
     setProcessingState('idle');
     setInvoice(null);
@@ -794,7 +806,11 @@ export default function NewInvoicePage(): React.ReactElement {
                               type="number"
                               value={item.quantity}
                               onChange={(e) =>
-                                handleItemChange(item.id, 'quantity', parseFloat(e.target.value))
+                                handleItemChange(
+                                  item.id,
+                                  'quantity',
+                                  e.target.value === '' ? '' : Number(e.target.value)
+                                )
                               }
                               placeholder="Menge"
                               step="0.1"
@@ -804,7 +820,11 @@ export default function NewInvoicePage(): React.ReactElement {
                               type="number"
                               value={item.unitPrice}
                               onChange={(e) =>
-                                handleItemChange(item.id, 'unitPrice', parseFloat(e.target.value))
+                                handleItemChange(
+                                  item.id,
+                                  'unitPrice',
+                                  e.target.value === '' ? '' : Number(e.target.value)
+                                )
                               }
                               placeholder="Einzelpreis (€)"
                               step="0.01"
@@ -1025,7 +1045,7 @@ export default function NewInvoicePage(): React.ReactElement {
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={isSaving || isEditing}
                 className="flex-1 sm:flex-none px-12 py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-xs shadow-xl shadow-primary/25 hover:bg-primary/90 transition-all flex items-center justify-center gap-2 transform active:scale-95"
               >
                 {isSaving ? (
