@@ -12,6 +12,14 @@ const allowedTypes = new Set([
   'audio/x-wav',
 ]);
 
+/**
+ * Check the media type for both upload formats.
+ * @param mime
+ */
+export function isAudioType(mime: string): boolean {
+  return allowedTypes.has(mime);
+}
+
 /** A client-facing upload error with a fixed, non-sensitive message. */
 export class UploadError extends Error {
   /**
@@ -58,7 +66,7 @@ export async function readVoiceUpload(
     const file = files.audio?.[0];
     if (!file) throw new UploadError(400, 'Missing audio file');
     const mime = file.mimetype?.split(';')[0]?.toLowerCase();
-    if (!mime || !allowedTypes.has(mime)) throw new UploadError(415, 'Unsupported audio format');
+    if (!mime || !isAudioType(mime)) throw new UploadError(415, 'Unsupported audio format');
     return { audio: Buffer.concat(chunks, file.size), mime };
   } catch (error) {
     if (error instanceof Error && 'httpCode' in error) {

@@ -6,6 +6,7 @@ Requires Node, pnpm, curl and ffmpeg (flite and libopus). No deployment credenti
 
 import json
 import os
+import secrets
 import socket
 import sqlite3
 import subprocess
@@ -60,8 +61,23 @@ def model_fixture(audio):
     return Model
 
 
-def exercise(origin, audio_path, db_path):
+def exercise(origin, audio_path, db_path, token):
+    auth = {"X-VoiceInvoice-Desktop": token}
+
+    def denied(request, status):
+        try:
+            urlopen(request, timeout=10).close()
+        except HTTPError as error:
+            assert error.code == status, (error.code, status)
+        else:
+            raise AssertionError(f"Expected HTTP {status}")
+
+    for headers in ({}, {"X-VoiceInvoice-Desktop": "invalid"}):
+        denied(Request(origin + "/api/voice/process", data=b"", headers=headers), 401)
+    denied(Request(origin + "/api/invoices/save", data=b"",
+                   headers={**auth, "Origin": "https://example.invalid"}), 403)
     result = subprocess.check_output(["curl", "--noproxy", "*", "--fail", "--silent", "--show-error",
+                                      "-H", f"X-VoiceInvoice-Desktop: {token}",
                                       "-F", f"audio=@{audio_path};type=audio/webm",
                                       origin + "/api/voice/process"])
     draft = json.loads(result)
@@ -70,12 +86,22 @@ def exercise(origin, audio_path, db_path):
     assert invoice["customer"]["name"] == EXTRACTION["customerName"]
     assert (invoice["subtotal"], invoice["taxAmount"], invoice["total"]) == (160, 30.4, 190.4)
 
+    def save_request():
+        return Request(origin + "/api/invoices/save", data=json.dumps(draft).encode(),
+                          headers={**auth, "Content-Type": "application/json"})
+
     def save():
-        request = Request(origin + "/api/invoices/save", data=json.dumps(draft).encode(),
-                          headers={"Content-Type": "application/json"})
-        with urlopen(request, timeout=10) as response:
+        with urlopen(save_request(), timeout=10) as response:
             return json.load(response)
 
+    for field in ("total", "taxAmount", "subtotal"):
+        original = invoice[field]
+        invoice[field] += 1
+        denied(save_request(), 400)
+        invoice[field] = original
+    invoice["items"][0]["total"] += 1
+    denied(save_request(), 400)
+    invoice["items"][0]["total"] -= 1
     assert save()["success"]
     invoice["customer"]["name"] = "Kartonplanet KG"
     try:
@@ -87,7 +113,7 @@ def exercise(origin, audio_path, db_path):
     with sqlite3.connect(db_path) as db:
         for table in ("Customer", "Invoice", "InvoiceItem"):
             assert db.execute(f'SELECT count(*) FROM "{table}"').fetchone() == (1,)
-    print("HTTP 200, identical audio, redacted transcript, 190.40 EUR, save and rollback verified.")
+    print("HTTP 401/403, inconsistent amounts rejected, HTTP 200, identical audio, redacted transcript, 190.40 EUR, save and rollback verified.")
 
 
 def main():
@@ -103,7 +129,8 @@ def main():
                         "-ar", "48000", "-c:a", "libopus", str(audio)], check=True)
         with ThreadingHTTPServer(("127.0.0.1", 0), model_fixture(audio.read_bytes())) as models:
             Thread(target=models.serve_forever, daemon=True).start()
-            env = {**os.environ, "DATABASE_URL": "file:" + db.as_posix(), "VOICE_STT_PROVIDER": "neobox",
+            token = secrets.token_hex(32)
+            env = {**os.environ, "VOICEINVOICE_DESKTOP_TOKEN": token, "DATABASE_URL": "file:" + db.as_posix(), "VOICE_STT_PROVIDER": "neobox",
                    "NEOBOX_BASE_URL": f"http://127.0.0.1:{models.server_port}/v1",
                    "NEOBOX_STT_BASE_URL": "", "NEOBOX_API_KEY": "", "VOICE_VERTEX_GEMINI_MODEL": "",
                    "NEOBOX_STT_MODEL": "fixture-speech", "NEOBOX_TEXT_MODEL": "fixture-text",
@@ -124,7 +151,7 @@ def main():
                             break
                     except OSError:
                         time.sleep(0.1)
-                exercise(origin, audio, db)
+                exercise(origin, audio, db, token)
             finally:
                 child.terminate()
                 child.wait(timeout=10)

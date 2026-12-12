@@ -1,7 +1,15 @@
 /** Verify that a desktop build cannot pick up a developer's SQLite rows or recordings. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+  copyFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,12 +26,16 @@ try {
   writeFileSync(join(local, 'voiceinvoice.db'), 'synthetic local file');
   writeFileSync(join(local, 'private.webm'), 'synthetic recording');
   mkdirSync(join(cwd, '.next', 'standalone'), { recursive: true });
+  const traced = join(cwd, '.next', 'standalone', 'apps', 'desktop', 'data', 'documents');
+  mkdirSync(traced, { recursive: true });
+  writeFileSync(join(traced, 'private.pdf'), 'synthetic document');
   execFileSync(
     process.execPath,
     [fileURLToPath(new URL('../prepare-standalone.mjs', import.meta.url))],
     { cwd }
   );
   const data = join(cwd, '.next', 'standalone', 'apps', 'desktop', 'prisma', 'data');
+  assert.equal(existsSync(traced), false);
   assert.deepEqual(readdirSync(data), ['voiceinvoice.db']);
   const db = new PrismaClient({ datasourceUrl: 'file:' + join(data, 'voiceinvoice.db') });
   try {

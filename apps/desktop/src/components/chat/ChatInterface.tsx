@@ -11,7 +11,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { MessageBubble, MessageBubbleProps } from './MessageBubble';
 import { DocumentUpload } from './DocumentUpload';
 import { VoiceRecorderButton } from '../VoiceRecorderButton';
-import { GeminiClient, GeminiClientConfig } from '../../lib/ai/gemini-client';
+import { transcribeSpeech } from '../../lib/speech/transcribe';
 import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis';
 import { Send, Loader2, Volume2, VolumeX } from 'lucide-react';
 
@@ -19,7 +19,7 @@ import { Send, Loader2, Volume2, VolumeX } from 'lucide-react';
  * RAG-based chat interface component with voice support.
  *
  * Integrates with n8n workflow for RAG queries against Supabase Vector DB.
- * Supports both text and voice input via Google Gemini transcription.
+ * Supports both text and voice input via server-side transcription.
  *
  * @returns {React.ReactElement} The chat interface component
  */
@@ -27,7 +27,6 @@ export function ChatInterface(): React.ReactElement {
   const [messages, setMessages] = useState<MessageBubbleProps[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [geminiClient, setGeminiClient] = useState<GeminiClient | null>(null);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -36,52 +35,13 @@ export function ChatInterface(): React.ReactElement {
     speak,
     stop: stopSpeaking,
     speaking,
-    setUseGoogleTTS,
     setSpeakingRate,
-  } = useSpeechSynthesis();
-
-  // Load Gemini client
-  useEffect(() => {
-    // Try to get key from storage first, then fallback to Demo Key, then legacy env var
-    const storedApiKey = localStorage.getItem('voiceinvoice_google_api_key');
-    const apiKey =
-      storedApiKey ||
-      process.env.NEXT_PUBLIC_DEMO_API_KEY ||
-      process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
-
-    // Chirp 3 requires Google Cloud project credentials (NEXT_PUBLIC_ for browser access)
-    const projectId = process.env.NEXT_PUBLIC_GOOGLE_CLOUD_PROJECT;
-    const location = process.env.NEXT_PUBLIC_GOOGLE_CLOUD_LOCATION;
-    const recognizer = process.env.NEXT_PUBLIC_CHIRP3_RECOGNIZER;
-
-    if (apiKey) {
-      // Build config object, only including defined properties
-      // (exactOptionalPropertyTypes requires this approach)
-      const config: GeminiClientConfig = { apiKey };
-      if (projectId) config.projectId = projectId;
-      if (location) config.location = location;
-      if (recognizer) config.recognizer = recognizer;
-
-      setGeminiClient(new GeminiClient(config));
-    } else {
-      console.error(
-        'Missing API Key (Checked: localStorage, NEXT_PUBLIC_DEMO_API_KEY, NEXT_PUBLIC_GOOGLE_API_KEY)'
-      );
-    }
-  }, []);
+  } = useSpeechSynthesis({ localOnly: true });
 
   // Load TTS settings from localStorage
   useEffect(() => {
-    const savedProvider = localStorage.getItem('voiceinvoice_tts_provider');
     const savedRate = localStorage.getItem('voiceinvoice_tts_rate');
     const savedAutoSpeak = localStorage.getItem('voiceinvoice_auto_speak');
-
-    // Default to Google Cloud TTS (high quality), fallback to Browser TTS automatically
-    if (savedProvider) {
-      setUseGoogleTTS(savedProvider === 'google');
-    } else {
-      setUseGoogleTTS(true); // Default: Google Cloud TTS
-    }
 
     if (savedRate) {
       setSpeakingRate(parseFloat(savedRate));
@@ -91,7 +51,7 @@ export function ChatInterface(): React.ReactElement {
     if (savedAutoSpeak !== null) {
       setAutoSpeak(savedAutoSpeak === 'true');
     }
-  }, [setUseGoogleTTS, setSpeakingRate]);
+  }, [setSpeakingRate]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -143,14 +103,6 @@ export function ChatInterface(): React.ReactElement {
   };
 
   const handleVoiceRecordingComplete = async (blob: Blob): Promise<void> => {
-    if (!geminiClient) {
-      setMessages((prev) => [
-        ...prev,
-        { role: 'assistant', content: 'Fehler: Gemini Client nicht initialisiert.' },
-      ]);
-      return;
-    }
-
     setIsLoading(true);
     try {
       // Convert blob to base64
@@ -160,7 +112,7 @@ export function ChatInterface(): React.ReactElement {
         const base64Data = reader.result as string;
         const base64 = base64Data.split(',')[1]; // Remove data URL prefix
 
-        const transcription = await geminiClient.transcribe(base64, blob.type);
+        const transcription = await transcribeSpeech(base64, blob.type);
 
         if (transcription.success && transcription.text) {
           handleSendMessage(transcription.text);

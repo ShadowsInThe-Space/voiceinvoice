@@ -20,7 +20,7 @@ Der Desktop-Server liest die Variablen aus seiner Prozessumgebung. Für die Neob
 - **Voice-to-Invoice** — Rechnungen per Sprache erstellen (Neobox, optional regionale Google-Dienste)
 - **Datenschutz im Rechnungsablauf** — serverseitige Redaktion und getrennte Anbieterwahl für Audio und Text
 - **RAG-Chat** — Fragen zu eigenen Rechnungen und Dokumenten stellen
-- **Offline-First** — SQLite lokal, mTLS-Synchronisierung mit PostgreSQL-Cloud
+- **Offline-First** — SQLite lokal. Ohne authentifizierten Mandanten bleibt der Desktop-Sync offline
 - **Workflow-Automatisierung** — Zahlungserinnerungen und Business-Logik via n8n; Telefon-Agent vorbereitet
 - **Lizenzierung** — Stripe-Integration mit automatischer Lizenzgenerierung
 
@@ -48,6 +48,10 @@ packages/
 ```
 
 ## Entwicklung
+
+Für CI und Entwicklung werden Node 20.20.2 und pnpm 8.15.0 verwendet. Für Electron und den Installer wird Node 22.12 oder neuer benötigt. Die Paketierung erzeugt eine leere SQLite-Datenbank aus dem Prisma-Schema. Die installierte App kopiert sie nur beim ersten Start ins Benutzerverzeichnis.
+
+Im Paket erzeugt Electron bei jedem Start einen zufälligen API-Schlüssel. Nur das App-Fenster erhält ihn über die Netzwerkebene für den lokalen API-Aufruf. Der separat gestartete Entwicklungsserver ist für lokale Tests vorgesehen. Er hat keine solche Anmeldung und darf nicht ins Netz freigegeben werden.
 
 ```bash
 pnpm install

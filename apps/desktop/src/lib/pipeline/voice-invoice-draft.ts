@@ -1,3 +1,4 @@
+import { provisionalInvoiceNumber } from './invoice-amounts';
 import { z } from 'zod';
 import { matchCustomer } from '../database/match-customer';
 import type { Customer, Invoice, InvoiceItem } from '../../generated/prisma';
@@ -86,9 +87,7 @@ export function buildVoiceInvoiceDraft(
   const taxAmount = subtotal * (taxRate / 100);
   return {
     id: 'inv-' + Date.now(),
-    number:
-      extraction.invoiceNumber ||
-      'RE-2025-' + String(Math.floor(Math.random() * 1000)).padStart(3, '0'),
+    number: extraction.invoiceNumber || provisionalInvoiceNumber(),
     customerId: customer.id,
     customer,
     items,

@@ -95,6 +95,7 @@
       "src/generated/**/*",
       "!**/.env*",
       "!**/*.webm",
+      "!.next/standalone/apps/desktop/data/documents/**/*",
       "!**/.turbo/**",
       "!**/coverage/**"
     ],

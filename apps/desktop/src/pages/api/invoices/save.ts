@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { z } from 'zod';
+import { hasConsistentAmounts } from '@/lib/pipeline/invoice-amounts';
 import { matchCustomer } from '@/lib/database/match-customer';
 import { prisma } from '@/lib/server/prisma';
 
@@ -42,7 +43,7 @@ export default async function handler(
     return;
   }
   const parsed = saveRequest.safeParse(req.body);
-  if (!parsed.success) {
+  if (!parsed.success || !hasConsistentAmounts(parsed.data.invoice)) {
     res.status(400).json({ success: false, error: 'Invalid invoice data' });
     return;
   }

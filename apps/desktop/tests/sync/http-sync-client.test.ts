@@ -56,6 +56,10 @@ describe('HttpSyncApiClient', () => {
 
       expect(url).toBe(`${baseUrl}/api/sync/push`);
       expect(options.method).toBe('POST');
+      expect(JSON.parse(options.body).entry).toMatchObject({
+        id: mockEntry.id,
+        entityId: mockEntry.entityId,
+      });
       expect(options.body).toContain('"entityType":"customer"');
 
       const headers = options.headers as Headers;
@@ -96,6 +100,11 @@ describe('HttpSyncApiClient', () => {
 
       const headers = options.headers as Headers;
       expect(headers.get('Authorization')).toBe('Bearer fake-token');
+    });
+
+    it('reads the proxy data and cursor fields', async () => {
+      fetchMock.mockResolvedValueOnce(Response.json({ data: [], lastSyncTimestamp: 125 }));
+      expect(await client.pull(null)).toEqual({ data: [], lastSyncTimestamp: 125 });
     });
 
     it('should handle response correctly', async () => {

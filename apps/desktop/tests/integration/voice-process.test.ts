@@ -2,6 +2,7 @@
 import { Readable } from 'node:stream';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import transcribe from '../../src/pages/api/speech/transcribe';
 import processVoice from '../../src/pages/api/voice/process';
 
 const { chirp, token, customers } = vi.hoisted(() => ({
@@ -11,11 +12,19 @@ const { chirp, token, customers } = vi.hoisted(() => ({
 }));
 vi.mock('@voiceinvoice/privacy-engine', async (original) => ({
   ...(await original<typeof import('@voiceinvoice/privacy-engine')>()),
-  GoogleChirpClient: vi.fn(() => ({ transcribeWithRedaction: chirp })),
+  GoogleChirpClient: class {
+    transcribeWithRedaction = chirp;
+  },
 }));
-vi.mock('google-auth-library', () => ({ GoogleAuth: vi.fn(() => ({ getAccessToken: token })) }));
+vi.mock('google-auth-library', () => ({
+  GoogleAuth: class {
+    getAccessToken = token;
+  },
+}));
 vi.mock('@/generated/prisma', () => ({
-  PrismaClient: vi.fn(() => ({ customer: { findMany: customers } })),
+  PrismaClient: class {
+    customer = { findMany: customers };
+  },
 }));
 
 const base = 'https://neobox.example.invalid/v1';
@@ -31,7 +40,7 @@ const extraction = {
     { description: 'Testdruck', quantity: 3, unitPrice: 5 },
   ],
 };
-const remote = vi.fn<Parameters<typeof fetch>, ReturnType<typeof fetch>>();
+const remote = vi.fn<typeof fetch>();
 const reply = (data: unknown): Response => Response.json(data);
 const completion = (data: unknown): Response =>
   reply({ choices: [{ message: { content: JSON.stringify(data) } }] });
@@ -80,6 +89,42 @@ describe('multipart voice invoice', () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+
+  async function submitSpeech(mimeType?: string) {
+    const req = {
+      method: 'POST',
+      body: { audio: Buffer.from('synthetic audio').toString('base64'), mimeType },
+    };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await transcribe(req as unknown as NextApiRequest, res as unknown as NextApiResponse);
+    return { status: res.status.mock.lastCall?.[0], body: res.json.mock.lastCall?.[0] };
+  }
+
+  it('routes legacy chat recordings through the same redaction and local provider', async () => {
+    remote.mockResolvedValueOnce(reply({ text: transcript }));
+    const result = await submitSpeech('audio/webm;codecs=opus');
+    expect(result.status).toBe(200);
+    expect(result.body.method).toBe('neobox');
+    expect(result.body.text).toContain('[EMAIL]');
+    expect(result.body.text).not.toContain('demo@example.invalid');
+    expect(String(remote.mock.calls[0][0])).toBe(base + '/audio/transcriptions');
+  });
+
+  it('never retries a failed local chat recording on Google', async () => {
+    remote.mockRejectedValueOnce(new Error('local provider unavailable'));
+    expect((await submitSpeech('audio/webm')).status).toBe(503);
+    expect(remote).toHaveBeenCalledTimes(1);
+    expect(chirp).not.toHaveBeenCalled();
+    expect(token).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 'text/html'])(
+    'rejects invalid chat media type %s before upload',
+    async (mime) => {
+      expect((await submitSpeech(mime)).status).toBe(400);
+      expect(remote).not.toHaveBeenCalled();
+    }
+  );
 
   it('sends one audio file to the selected STT, redacts the local prompt and returns a priced draft', async () => {
     remote

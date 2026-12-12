@@ -19,7 +19,7 @@ describe('buildVoiceInvoiceDraft', () => {
     const draft = buildVoiceInvoiceDraft(extraction, [{ id: 'half', name: 'Falterdrucke' }]);
     expect(draft.customer).toEqual({ id: 'c-new', name: 'Falter' });
     expect(draft.isExistingCustomer).toBe(false);
-    expect(draft.number).toMatch(/^RE-2025-\d{3}$/);
+    expect(draft.number).toMatch(new RegExp('^RE-' + new Date().getFullYear() + '-[A-Z0-9]+$'));
     expect(draft.items[0]).toMatchObject({
       description: 'Probeabzug',
       quantity: 1,

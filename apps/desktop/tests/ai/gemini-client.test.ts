@@ -18,7 +18,7 @@ describe('GeminiClient', () => {
   const testApiKey = 'test-google-api-key-12345';
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    mockFetch.mockReset();
     // Use maxRetries: 1 for faster non-retry tests
     client = new GeminiClient({ apiKey: testApiKey, maxRetries: 1 });
   });
@@ -46,21 +46,31 @@ describe('GeminiClient', () => {
     });
   });
 
-  describe('transcribe (Chirp 3)', () => {
+  it('keeps audio on the selected server even after an STT outage', async () => {
+    const configured = new GeminiClient({
+      apiKey: testApiKey,
+      recognizer: 'fixture',
+      projectId: 'test',
+      location: 'eu',
+    });
+    mockFetch.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+    const result = await configured.transcribe('YQ==', 'audio/webm');
+    expect(result.success).toBe(false);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/api/speech/transcribe',
+      expect.objectContaining({ redirect: 'error' })
+    );
+  });
+
+  describe('server transcription', () => {
     it('should transcribe audio to text', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
-          results: [
-            {
-              alternatives: [
-                {
-                  transcript: 'Rechnung für Müller GmbH über 500 Euro',
-                  confidence: 0.95,
-                },
-              ],
-            },
-          ],
+          success: true,
+          text: 'Rechnung für Müller GmbH über 500 Euro',
+          confidence: 0.95,
         }),
       });
 
@@ -76,7 +86,8 @@ describe('GeminiClient', () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
-          results: [{ alternatives: [{ transcript: 'Transkription' }] }],
+          success: true,
+          text: 'Transkription',
         }),
       });
 
@@ -84,7 +95,7 @@ describe('GeminiClient', () => {
       await client.transcribe(audioBase64, 'audio/webm', { language: 'de-DE' });
 
       expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('speech:recognize'),
+        '/api/speech/transcribe',
         expect.objectContaining({
           body: expect.stringContaining('de-DE'),
         })
@@ -124,7 +135,7 @@ describe('GeminiClient', () => {
       expect(mockFetch).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({
-          body: expect.stringContaining('WEBM_OPUS'),
+          body: expect.stringContaining('audio/webm'),
         })
       );
     });
@@ -271,7 +282,7 @@ describe('GeminiClient', () => {
       expect(mockFetch).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({
-          body: expect.stringContaining('Rechnungsdaten'),
+          body: expect.stringContaining('Rechnungsextraktion'),
         })
       );
     });
@@ -327,7 +338,8 @@ describe('GeminiClient', () => {
         .mockResolvedValueOnce({
           ok: true,
           json: async () => ({
-            results: [{ alternatives: [{ transcript: 'Success' }] }],
+            success: true,
+            text: 'Success',
           }),
         });
 

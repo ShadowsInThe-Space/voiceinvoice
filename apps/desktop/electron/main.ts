@@ -29,7 +29,7 @@ import {
   BankingIpcContext,
 } from './ipc/banking-handlers';
 import { BankingService } from '../src/lib/banking/banking-service';
-import { registerSyncHandlers, initSyncService, cleanupSyncService } from './ipc/sync-handlers';
+import { registerSyncHandlers, cleanupSyncService } from './ipc/sync-handlers';
 
 /**
  * Main application window reference.
@@ -94,6 +94,7 @@ function createMainWindow(): BrowserWindow {
     mainWindow = null;
   });
 
+  if (!isDev) server.authorize(win.webContents);
   void win.loadURL(rendererUrl);
   if (isDev) win.webContents.openDevTools();
 
@@ -146,8 +147,7 @@ function setupHandlers(): void {
 
   // Sync handlers (offline-first synchronization)
   registerSyncHandlers();
-  // Initialize sync service with default tenant ID (will be updated on login)
-  initSyncService('default-tenant');
+  // Sync remains offline until an authenticated tenant and client are available.
 }
 
 // App lifecycle

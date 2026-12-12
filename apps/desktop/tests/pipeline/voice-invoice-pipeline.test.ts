@@ -641,8 +641,7 @@ describe('VoiceInvoicePipeline', () => {
   });
 
   describe('confidence-based routing', () => {
-    // Feature not implemented yet
-    it.skip('should save invoice automatically when confidence is high (>= 0.85)', async () => {
+    it('should save invoice automatically when confidence is high (>= 0.85)', async () => {
       // Arrange
       const transcription = 'Clear invoice data';
       const parseResult: InvoiceParseResult = {
@@ -669,8 +668,7 @@ describe('VoiceInvoicePipeline', () => {
       expect(mockDatabaseService.createInvoice).toHaveBeenCalled();
     });
 
-    // Feature not implemented yet
-    it.skip('should NOT save invoice and return parsed data when confidence is low (< 0.85)', async () => {
+    it('should NOT save invoice and return parsed data when confidence is low (< 0.85)', async () => {
       // Arrange
       const transcription = 'Ambiguous invoice data';
       const parseResult: InvoiceParseResult = {

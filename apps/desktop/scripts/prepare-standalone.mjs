@@ -45,6 +45,9 @@ if (existsSync(staticDir)) {
   cpSync(staticDir, destStatic, { recursive: true });
 }
 
+// Next can trace files referenced by the document route into the build output.
+rmSync(join(standaloneAppDir, 'data', 'documents'), { recursive: true, force: true });
+
 // Build an empty database from the schema. Never distribute the developer's data directory.
 const data = join(standaloneAppDir, 'prisma', 'data');
 rmSync(data, { recursive: true, force: true });
