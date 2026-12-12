@@ -7,10 +7,10 @@
   "homepage": "https://voiceinvoice.com",
   "main": "dist/electron/main.js",
   "scripts": {
-    "dev": "next dev -p 3002",
-    "dev:electron": "node scripts/build-electron.mjs && concurrently \"npm run dev\" \"wait-on http://localhost:3002 && NODE_ENV=development ELECTRON_DEV_URL=http://localhost:3002 electron .\"",
+    "dev": "next dev -H 127.0.0.1 -p 3002",
+    "dev:electron": "node scripts/build-electron.mjs && concurrently \"npm run dev\" \"wait-on http://127.0.0.1:3002 && NODE_ENV=development ELECTRON_DEV_URL=http://127.0.0.1:3002 electron .\"",
     "build": "next build",
-    "build:electron": "node scripts/build-electron.mjs && prisma db push --skip-generate && tsx prisma/seed.ts && next build && node scripts/prepare-standalone.mjs && electron-builder",
+    "build:electron": "node scripts/build-electron.mjs && next build && node scripts/prepare-standalone.mjs && electron-builder",
     "start": "next start",
     "lint": "next lint && eslint electron --ext .ts",
     "typecheck": "tsc --noEmit",
@@ -43,7 +43,7 @@
     "react-dom": "^18.2.0",
     "recharts": "^3.7.0",
     "tailwind-merge": "^3.4.0",
-    "zod": "^3.22.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.2.0",
@@ -53,7 +53,7 @@
     "@types/node": "^20.11.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
-    "@vitejs/plugin-react": "^4.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
     "@voiceinvoice/ai-orchestrator": "workspace:*",
     "@voiceinvoice/database": "workspace:*",
     "@voiceinvoice/encryption-layer": "workspace:*",
@@ -61,8 +61,8 @@
     "@voiceinvoice/shared-types": "workspace:*",
     "autoprefixer": "^10.4.0",
     "concurrently": "^8.2.0",
-    "electron": "^35.2.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^44.9.1",
+    "electron-builder": "^26.18.0",
     "esbuild": ">=0.25.0",
     "eslint-config-next": "^14.1.0",
     "jsdom": "^24.0.0",
@@ -71,7 +71,7 @@
     "tailwindcss": "^3.4.0",
     "tsx": "^4.7.0",
     "typescript": "^5.3.0",
-    "vitest": "^1.2.0",
+    "vitest": "^4.1.0",
     "wait-on": "^7.2.0"
   },
   "build": {
@@ -93,7 +93,8 @@
       "dist/electron/**/*",
       ".next/standalone/**/*",
       "src/generated/**/*",
-      "prisma/data/**/*",
+      "!**/.env*",
+      "!**/*.webm",
       "!**/.turbo/**",
       "!**/coverage/**"
     ],

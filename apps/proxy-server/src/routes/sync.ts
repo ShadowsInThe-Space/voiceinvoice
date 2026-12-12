@@ -62,7 +62,7 @@ export async function registerSyncRoutes(server: FastifyInstance): Promise<void>
       const parseResult = pushSchema.safeParse(request.body);
       if (!parseResult.success) {
         return reply.status(400).send({
-          error: parseResult.error.errors[0]?.message || 'Invalid request body',
+          error: parseResult.error.issues[0]?.message || 'Invalid request body',
           statusCode: 400,
         });
       }
@@ -181,7 +181,7 @@ export async function registerSyncRoutes(server: FastifyInstance): Promise<void>
       const parseResult = encryptedSyncSchema.safeParse(request.body);
       if (!parseResult.success) {
         return reply.status(400).send({
-          error: parseResult.error.errors[0]?.message || 'Invalid request body',
+          error: parseResult.error.issues[0]?.message || 'Invalid request body',
           statusCode: 400,
         });
       }
