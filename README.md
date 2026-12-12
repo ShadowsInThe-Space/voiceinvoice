@@ -9,6 +9,7 @@ Rechnungen diktieren statt tippen: VoiceInvoice verwandelt gesprochene Beschreib
 
 ## Features
 
+- **[MCP für KI-Agenten](apps/mcp-server/README.md)** — Rechnungen lokal berechnen und prüfen. Zugriff auf das Desktop-Profil und das Anlegen von Entwürfen erfordern eine separate Freigabe.
 - **Voice-to-Invoice** — Rechnungen per Sprache erstellen (Chirp 3 STT + Gemini 2.5 Flash Entity Extraction, Deutsch optimiert)
 - **Dual-Layer Privacy** — On-Device-Masking + Server-Redaktion; öffentliche KI-Modelle sehen nur anonymisierte Daten (DSGVO)
 - **RAG-Chat** — Fragen zu eigenen Rechnungen und Dokumenten stellen
@@ -31,10 +32,12 @@ Rechnungen diktieren statt tippen: VoiceInvoice verwandelt gesprochene Beschreib
 ```
 apps/
 ├── desktop/           # Electron + Next.js Desktop-App
+├── mcp-server/        # Werkzeuge für KI-Agenten
 └── proxy-server/      # Fastify-Backend
 packages/
 ├── ai-orchestrator/   # Gemini + Chirp-3-Integration
 ├── database/          # Prisma-Clients (SQLite + PostgreSQL)
+├── financial-engine/  # Dezimalberechnung für MCP
 ├── privacy-engine/    # Dual-Layer-Anonymisierung
 └── shared-types/      # Zod-Schemas + TypeScript-Typen
 ```
