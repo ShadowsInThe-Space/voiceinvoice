@@ -86,8 +86,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "Shadows-In-The-Space",
-        "repo": "invoice_finance_app"
+        "owner": "ShadowsInThe-Space",
+        "repo": "voiceinvoice"
       }
     ],
     "files": [
