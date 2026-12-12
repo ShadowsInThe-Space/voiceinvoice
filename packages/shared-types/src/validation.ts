@@ -186,7 +186,7 @@ export function validateInvoiceData(invoiceData: unknown): ValidationResult<Invo
   }
 
   // Extract the first error for simplified error reporting
-  const firstError = result.error.errors[0];
+  const firstError = result.error.issues[0];
   const field = firstError?.path[0]?.toString() ?? 'unknown';
   const message = firstError?.message ?? 'Validation failed';
 
@@ -235,7 +235,7 @@ export function validateCustomerData(customerData: unknown): ValidationResult<Cu
   }
 
   // Extract the first error for simplified error reporting
-  const firstError = result.error.errors[0];
+  const firstError = result.error.issues[0];
   const field = firstError?.path[0]?.toString() ?? 'unknown';
   const message = firstError?.message ?? 'Validation failed';
 
