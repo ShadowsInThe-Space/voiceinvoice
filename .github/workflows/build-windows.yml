@@ -7,7 +7,7 @@ on:
       - 'v*'
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
   DATABASE_URL: 'file:./prisma/data/voiceinvoice.db'
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 8
+          version: 8.15.0
 
       - name: Get pnpm store directory
         shell: bash
@@ -45,12 +45,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate Prisma client
-        working-directory: apps/desktop
-        run: pnpm exec prisma generate
+      - name: Generate Prisma clients
+        run: pnpm db:generate
 
       - name: Build shared packages
-        run: pnpm build --filter=@voiceinvoice/shared-types --filter=@voiceinvoice/privacy-engine --filter=@voiceinvoice/database --filter=@voiceinvoice/ai-orchestrator
+        run: pnpm build --filter="./packages/*"
 
       - name: Setup database
         working-directory: apps/desktop

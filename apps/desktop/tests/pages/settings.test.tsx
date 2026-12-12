@@ -42,36 +42,13 @@ Object.defineProperty(window, 'localStorage', {
   value: localStorageMock,
 });
 
-// Mock window.voiceinvoice API for backend settings
-// Note: Set up a proper mock that works in test environment
-const settingsGetMock = vi.fn();
-const settingsUpdateMock = vi.fn();
-
-settingsGetMock.mockReturnValue(Promise.resolve({}));
-settingsUpdateMock.mockReturnValue(Promise.resolve(undefined));
-
-const voiceinvoiceMock = {
-  settings: {
-    get: settingsGetMock,
-    update: settingsUpdateMock,
-  },
-};
-
-// Set on window before component import
-(global as any).window = Object.assign(global.window || {}, {
-  voiceinvoice: voiceinvoiceMock,
-});
-
-// Import after mocks
 import SettingsPage from '../../src/pages/settings';
 
 describe('Settings Page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorageMock.clear();
-    // Reset mocks
-    settingsGetMock.mockReturnValue(Promise.resolve({}));
-    settingsUpdateMock.mockReturnValue(Promise.resolve(undefined));
+    localStorageMock.getItem.mockReset().mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -94,7 +71,7 @@ describe('Settings Page', () => {
     it('should display integration section', () => {
       render(<SettingsPage />);
 
-      expect(screen.getByText(/integration/i)).toBeInTheDocument();
+      expect(screen.getByText(/automatisierung & webhooks/i)).toBeInTheDocument();
     });
 
     it('should display language settings section', () => {
@@ -187,7 +164,7 @@ describe('Settings Page', () => {
       const user = userEvent.setup();
       render(<SettingsPage />);
 
-      // First add an API key so validation passes
+      await user.click(screen.getByRole('checkbox', { name: /webhooks aktivieren/i }));
       const apiKeyInput = screen.getByLabelText(/google ai api key/i);
       await user.type(apiKeyInput, 'test-key');
 
@@ -230,7 +207,6 @@ describe('Settings Page', () => {
       const user = userEvent.setup();
       render(<SettingsPage />);
 
-      // First add an API key so validation passes
       const apiKeyInput = screen.getByLabelText(/google ai api key/i);
       await user.type(apiKeyInput, 'test-key');
 
@@ -407,7 +383,6 @@ describe('Settings Page', () => {
       const user = userEvent.setup();
       render(<SettingsPage />);
 
-      // First add an API key so validation passes
       const apiKeyInput = screen.getByLabelText(/google ai api key/i);
       await user.type(apiKeyInput, 'test-key');
 
@@ -494,12 +469,15 @@ describe('Settings Page', () => {
       const confirmButton = screen.getByRole('button', { name: /ja, zuruecksetzen/i });
       await user.click(confirmButton);
 
-      // Backend settings are now updated via window.voiceinvoice.settings.update()
-      expect(settingsUpdateMock).toHaveBeenCalledWith({
-        n8nWebhookUrl: '',
-        voiceinvoice_workflow_enabled: 'false',
-        voiceinvoice_workflow_base_url: 'http://localhost:5678',
-      });
+      for (const key of [
+        'voiceinvoice_webhook_enabled',
+        'voiceinvoice_webhook_url',
+        'voiceinvoice_webhook_backup_url',
+        'voiceinvoice_n8n_webhook_url',
+      ]) {
+        expect(localStorageMock.removeItem).toHaveBeenCalledWith(key);
+      }
+      expect(screen.getByRole('checkbox', { name: /webhooks aktivieren/i })).not.toBeChecked();
     });
   });
 });
