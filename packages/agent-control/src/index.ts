@@ -4,6 +4,7 @@ import { z } from 'zod';
 const id = z.string().min(1).max(128);
 const permission = z.enum([
   'finance:calculate',
+  'finance:summary',
   'customers:lookup',
   'invoices:lookup',
   'invoices:draft',

@@ -6,6 +6,7 @@
  * @module pages/invoices/[id]
  */
 
+import { TaxLines } from '../../components/finance/Adjustments';
 import { EInvoiceExport } from '../../components/EInvoiceExport';
 import { lineAmount } from '@voiceinvoice/financial-engine';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -119,6 +120,10 @@ export default function InvoiceDetailPage(): React.ReactElement {
               : new Date(data.invoice.date),
             netAmount: data.invoice.netAmount,
             taxRate: data.invoice.taxRate,
+            breakdown: data.invoice.breakdown,
+            lineRates: data.invoice.lineRates,
+            outstanding: data.invoice.outstanding,
+            awaitingAdvance: data.invoice.awaitingAdvance,
             taxAmount: data.invoice.taxAmount,
             grossAmount: data.invoice.grossAmount,
             currency: data.invoice.currency,
@@ -163,7 +168,7 @@ export default function InvoiceDetailPage(): React.ReactElement {
    * Handle PDF export.
    */
   const handleExportPDF = useCallback(async () => {
-    if (!invoice) return;
+    if (!invoice || invoice.taxRate < 0 || invoice.awaitingAdvance) return;
     setIsExporting(true);
     setExportSuccess(false);
 
@@ -337,7 +342,7 @@ Mit freundlichen Grüßen`;
 
     const text = `Rechnung ${invoice.invoiceNumber} für ${invoice.customer?.name || 'Unbekannt'} vom ${formatDate(invoice.date)}.
                   ${itemsText}
-                  Gesamtbetrag: ${formatCurrency(invoice.grossAmount)} inklusive ${invoice.taxRate} Prozent Mehrwertsteuer.
+                  Gesamtbetrag: ${formatCurrency(invoice.grossAmount)} inklusive ${invoice.taxRate < 0 ? 'anteiliger' : invoice.taxRate + ' Prozent'} Mehrwertsteuer.
                   Status: ${STATUS_CONFIG[invoice.status]?.label || invoice.status}.`;
 
     speak(text);
@@ -448,7 +453,7 @@ Mit freundlichen Grüßen`;
           <button
             type="button"
             onClick={handleExportPDF}
-            disabled={isExporting}
+            disabled={isExporting || invoice.taxRate < 0 || invoice.awaitingAdvance}
             className="px-6 py-3 rounded-xl bg-card border border-border text-foreground font-bold hover:bg-muted transition-all flex items-center gap-2"
           >
             {isExporting ? (
@@ -495,7 +500,15 @@ Mit freundlichen Grüßen`;
       >
         {editable ? 'Zur Freigabe' : 'Buchung und Verlauf'}
       </button>
-      {invoice.items && <EInvoiceExport key={invoice.id} invoice={invoice} />}
+      {invoice.taxRate < 0 && (
+        <p>Bei gemischten Steuersätzen das strukturierte ZUGFeRD-PDF für 7 und 19 % verwenden.</p>
+      )}
+      {invoice.awaitingAdvance && (
+        <p>Die Schlussrechnung ist erst nach vollständiger Zahlung des Abschlags verfügbar.</p>
+      )}
+      {invoice.items && !invoice.awaitingAdvance && (
+        <EInvoiceExport key={invoice.id} invoice={invoice} />
+      )}
       {/* Invoice Card */}
       <div className="bg-white dark:bg-gray-900 rounded-3xl border border-border/50 shadow-2xl overflow-hidden">
         {/* Header */}
@@ -541,7 +554,9 @@ Mit freundlichen Grüßen`;
               <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-2">
                 Steuersatz
               </p>
-              <p className="text-lg font-bold text-foreground">{invoice.taxRate}%</p>
+              <p className="text-lg font-bold text-foreground">
+                {invoice.taxRate < 0 ? 'Gemischt' : invoice.taxRate + '%'}
+              </p>
             </div>
           </div>
 
@@ -571,7 +586,10 @@ Mit freundlichen Grüßen`;
                 <tbody>
                   {invoice.items.map((item: any, idx: number) => (
                     <tr key={item.id || idx} className="border-b border-border/50">
-                      <td className="py-4 font-medium text-foreground">{item.description}</td>
+                      <td className="py-4 font-medium text-foreground">
+                        {item.description}{' '}
+                        {invoice.breakdown && ' · ' + invoice.lineRates[idx] + ' %'}
+                      </td>
                       <td className="py-4 text-right text-muted-foreground">{item.quantity}</td>
                       <td className="py-4 text-right font-mono text-muted-foreground">
                         {formatCurrency(item.unitPrice)}
@@ -586,6 +604,10 @@ Mit freundlichen Grüßen`;
             </div>
           )}
 
+          {invoice.breakdown && <TaxLines groups={invoice.breakdown} />}
+          {invoice.outstanding !== undefined && invoice.outstanding < invoice.grossAmount && (
+            <p className="font-semibold">Restbetrag {formatCurrency(invoice.outstanding)}</p>
+          )}
           {/* Amounts */}
           <div className="border-t-4 border-double border-border pt-8 space-y-4">
             <div className="flex justify-between items-center text-lg">
@@ -595,7 +617,9 @@ Mit freundlichen Grüßen`;
               </span>
             </div>
             <div className="flex justify-between items-center text-lg">
-              <span className="text-muted-foreground">Mehrwertsteuer ({invoice.taxRate}%)</span>
+              <span className="text-muted-foreground">
+                Mehrwertsteuer ({invoice.taxRate < 0 ? 'Gemischt' : invoice.taxRate + '%'})
+              </span>
               <span className="font-mono font-bold text-foreground">
                 {formatCurrency(invoice.taxAmount)}
               </span>

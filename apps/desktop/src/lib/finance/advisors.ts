@@ -3,6 +3,7 @@ import { calculateInvoice } from '@voiceinvoice/financial-engine';
 import { z } from 'zod';
 import {
   cents,
+  outstanding,
   eur,
   plusDays,
   openStatus,
@@ -95,14 +96,18 @@ export function summary(
   outgoing: number;
 } {
   const open = s.invoices.filter((inv) => openStatus(inv.status));
-  const unpaid = s.docs.filter((d) => d.direction === 'in' && d.state === 'approved' && !d.paid);
+  const unpaid = s.docs.filter(
+    (d) => d.direction === 'in' && d.kind !== 'credit' && d.state === 'approved' && !d.paid
+  );
   let incoming = 0,
     outgoing = 0,
     vat = 0,
     count = 0;
   for (const d of s.docs) {
     if (!['approved', 'reversed'].includes(d.state)) continue;
-    const sign = Number(d.fields.issue.startsWith(month)) - Number(d.reversed.startsWith(month));
+    const sign =
+      (d.kind === 'credit' ? -1 : 1) *
+      (Number(d.fields.issue.startsWith(month)) - Number(d.reversed.startsWith(month)));
     if (!sign) continue;
     if (d.direction === 'out') outgoing += sign * cents(d.fields.gross);
     else incoming += sign * cents(d.fields.gross);
@@ -155,7 +160,7 @@ export function analyze(role: Exclude<Role, 'conversation'>, s: State): Advice {
             ' vom ' +
             i.date +
             ' ist der Betrag von ' +
-            eur(i.total) +
+            eur(i.outstanding ?? i.total) +
             ' seit ' +
             i.due +
             ' offen. Bitte prüfen Sie den Zahlungseingang. Vielen Dank.'
@@ -164,12 +169,23 @@ export function analyze(role: Exclude<Role, 'conversation'>, s: State): Advice {
     case 'liquidity':
       for (const days of [30, 60, 90]) {
         const until = plusDays(s.today, days);
-        const plus = open
-          .filter((i) => i.due && i.due <= until)
-          .reduce((a, r) => a + cents(r.total), 0);
-        const minus = unpaid
-          .filter((i) => i.fields.due <= until)
-          .reduce((a, r) => a + cents(r.fields.gross), 0);
+        const refunds = s.docs.filter(
+          (d) => d.kind === 'credit' && d.state === 'approved' && !d.paid && d.fields.due <= until
+        );
+        const plus =
+          open
+            .filter((i) => i.due && i.due <= until)
+            .reduce((a, r) => a + cents(r.outstanding ?? r.total), 0) +
+          refunds
+            .filter((r) => r.direction === 'in')
+            .reduce((n, r) => n + cents(outstanding(r)), 0);
+        const minus =
+          unpaid
+            .filter((i) => i.fields.due <= until)
+            .reduce((a, r) => a + cents(outstanding(r)), 0) +
+          refunds
+            .filter((r) => r.direction === 'out')
+            .reduce((n, r) => n + cents(outstanding(r)), 0);
         lines.push(
           days +
             ' Tage · erwarteter Saldo ' +
@@ -277,8 +293,9 @@ export function answer(state: State, question: string, input: Intent): Answer {
   if (input.action === 'open')
     return {
       message:
-        open.map((i) => i.party + ' · ' + i.number + ' · ' + eur(i.total)).join('\n') ||
-        'Keine offenen Ausgangsrechnungen.',
+        open
+          .map((i) => i.party + ' · ' + i.number + ' · ' + eur(i.outstanding ?? i.total))
+          .join('\n') || 'Keine offenen Ausgangsrechnungen.',
     };
   if (input.action === 'vat')
     return {
@@ -350,6 +367,10 @@ export function answer(state: State, question: string, input: Intent): Answer {
             i.date.startsWith(prev))
       )
       .sort((a, b) => b.date.localeCompare(a.date))[0];
+    requireThat(
+      last?.taxRate !== -1 && !state.docs.find((d) => d.id === last?.id)?.kind,
+      'Gemischte Sätze und Abschläge bitte einzeln erfassen.'
+    );
     requireThat(last, 'Keine passende freigegebene Rechnung gefunden.');
     requireThat(
       !input.quantity || last.items.length === 1,

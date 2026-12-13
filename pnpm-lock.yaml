@@ -165,6 +165,9 @@ importers:
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
+      qrcode-generator:
+        specifier: 2.0.4
+        version: 2.0.4
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -12112,6 +12115,13 @@ packages:
       }
     engines: { node: '>=16.0.0' }
     dev: true
+
+  /qrcode-generator@2.0.4:
+    resolution:
+      {
+        integrity: sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==,
+      }
+    dev: false
 
   /qs@6.17.2:
     resolution:

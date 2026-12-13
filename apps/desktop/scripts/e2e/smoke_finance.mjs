@@ -1,5 +1,6 @@
 /** Invoked by smoke_voice_multipart.py after the invoice was exported in the same profile. */
 import assert from 'node:assert/strict';
+import { smokeOrders } from './smoke_orders.mjs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { PDFDocument } from 'pdf-lib';
@@ -142,6 +143,21 @@ try {
   await file.saveAs(join(dir, 'batch.csv'));
   await tab('Agenten');
   await text('Liquiditätsagent');
+  await tab('Briefing');
+  await text('Gebuchte Belege');
+  await page.getByLabel('Zusätzliche Gewinnrücklage in %').fill('20');
+  await button('Auswertung aktualisieren').click();
+  await text('Gewinnrücklage bei 20 %');
+  await tab('Datenquellen');
+  await text('Verbindungen dieses Mandanten');
+  await tab('Kundenportal');
+  await text('Pro Link wird genau ein Dokument');
+  await tab('Mandanten');
+  await text('Mandanten & Datensicherung');
+  await tab('Mobil');
+  await text('Mobil erfasste Belege und Diktate');
+  await smokeOrders(page);
+  console.log('Verified business briefing, tax scenario, orders, project time and all finance sections.');
   console.log(
     'Finance verified: issue, queries, memory, contract, PDF/XML, duplicate, local vision, bank, archive, DATEV and agents.'
   );

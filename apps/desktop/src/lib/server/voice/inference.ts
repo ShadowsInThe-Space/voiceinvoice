@@ -20,7 +20,12 @@ const vertexReply = z.object({
     .min(1),
 });
 
-function redactContacts(text: string): string {
+/**
+ * Mask contact and banking identifiers before invoice text extraction.
+ * @param text - German speech transcription.
+ * @returns Redacted transcript with quantities and prices preserved.
+ */
+export function redactContacts(text: string): string {
   let end = 0;
   let result = '';
   for (const match of detectPII(text, ['EMAIL', 'PHONE', 'IBAN', 'TAX_ID'])) {

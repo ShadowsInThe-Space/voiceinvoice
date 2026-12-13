@@ -2,7 +2,13 @@ import { AgentControl } from '@voiceinvoice/agent-control';
 import { createHash } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { calculateInvoice, invoiceInput } from '@voiceinvoice/financial-engine';
+import {
+  businessReport,
+  type BusinessReport,
+  type forecastInput,
+  calculateInvoice,
+  invoiceInput,
+} from '@voiceinvoice/financial-engine';
 import { z } from 'zod';
 import { PrismaClient } from '../../desktop/src/generated/prisma/index.js';
 
@@ -71,6 +77,49 @@ export class DesktopInvoices {
       select: { id: true, status: true, currency: true, total: true },
     });
     return { invoice: invoice ? { ...invoice, total: invoice.total.toFixed(2) } : null };
+  }
+
+  /**
+   * Read only the pinned profile. Fail closed if its finance journal is missing or damaged.
+   * @param options - Reporting period and assumed reserve, never account or file identifiers.
+   * @returns Aggregate counts and amounts, without customer or invoice data.
+   */
+  async report(options: z.input<typeof forecastInput>): Promise<BusinessReport> {
+    return this.db.$transaction(async (tx) => {
+      const events = await tx.financeLog.findMany({
+        orderBy: { seq: 'asc' },
+        select: { payload: true, digest: true },
+      });
+      const head = await tx.financeOption.findUnique({ where: { id: 'head' } });
+      const latest = new Map<string, unknown>();
+      let previous = '';
+      for (const row of events) {
+        previous = createHash('sha256')
+          .update(previous + row.payload)
+          .digest('hex');
+        if (previous !== row.digest) throw new Error('Journal integrity');
+        const { doc } = JSON.parse(row.payload);
+        latest.set(doc.id, doc);
+      }
+      if (previous !== (head?.value ?? '')) throw new Error('Journal head');
+      const rows = await tx.invoice.findMany({
+        where: { deletedAt: null, customer: { deletedAt: null }, currency: 'EUR' },
+        select: { id: true, status: true, total: true, dueAt: true },
+      });
+      const contracts = await tx.financeOption.findMany({
+        where: { id: { startsWith: 'contract:' } },
+        select: { value: true },
+      });
+      return businessReport(
+        {
+          today: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()),
+          docs: [...latest.values()],
+          invoices: rows.map((i) => ({ ...i, due: i.dueAt?.toISOString().slice(0, 10) ?? '' })),
+          contracts: contracts.map((c) => JSON.parse(c.value)),
+        },
+        options
+      );
+    });
   }
 
   /**

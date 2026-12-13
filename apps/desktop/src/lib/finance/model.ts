@@ -43,7 +43,11 @@ export const eur = (v: number): string =>
 export const draftStatus = (status: string): boolean => ['DRAFT', 'ENTWURF'].includes(status);
 export const openStatus = (status: string): boolean =>
   ['SENT', 'PENDING', 'OVERDUE'].includes(status);
+const taxGroup = z.strictObject({ rate, net: amount, tax: amount, gross: amount });
+export type TaxGroup = z.infer<typeof taxGroup>;
+export type Rate = TaxGroup['rate'];
 export const fields = z.strictObject({
+  breakdown: z.array(taxGroup).min(2).max(3).optional(),
   party: text,
   number: text,
   issue: text,
@@ -130,7 +134,28 @@ export const command = z.discriminatedUnion('type', [
     file: z.string().max(11200000),
   }),
   z.strictObject({ type: z.literal('approve'), id, fields, acceptWarnings: z.boolean() }),
-  z.strictObject({ type: z.literal('issue'), id, version: id, terms: days }),
+  z.strictObject({
+    type: z.literal('issue'),
+    id,
+    version: id,
+    terms: days,
+    rates: z.array(rate).min(1).max(500).optional(),
+  }),
+  z.strictObject({
+    type: z.literal('credit'),
+    id,
+    request: z.uuid(),
+    reason: text.min(3),
+    net: amount.positive(),
+    rate,
+  }),
+  z.strictObject({
+    type: z.literal('advance'),
+    id,
+    version: id,
+    terms: days,
+    net: amount.positive(),
+  }),
   z.strictObject({ type: z.literal('correct'), id }),
   z.strictObject({ type: z.literal('reverse'), id, reason: text.min(3) }),
   z.strictObject({ type: z.literal('reject'), id, reason: text.min(3) }),
@@ -153,6 +178,11 @@ export type Command = z.infer<typeof command>;
 export type Doc = {
   id: string;
   buyer?: string;
+  kind?: 'credit' | 'advance' | 'final';
+  relatedId?: string;
+  credited?: number;
+  payments?: { transaction: string; date: string; amount: number }[];
+  lineRates?: Rate[];
   replacement?: string;
   direction: 'in' | 'out';
   format: 'xml' | 'pdf' | 'jpg' | 'png' | 'json';
@@ -169,6 +199,7 @@ export type Doc = {
 };
 export type Entry = { time: string; action: string; doc: Doc; reason: string };
 export type InvoiceRow = {
+  outstanding?: number;
   id: string;
   number: string;
   customerId: string;
@@ -181,6 +212,7 @@ export type InvoiceRow = {
   taxRate: number;
   subtotal: number;
   terms: number;
+  lineRates?: Rate[];
   version: string;
   items: { description: string; quantity: number; unitPrice: number; total: number }[];
 };
@@ -260,11 +292,7 @@ export function inspect(f: Fields, docs: Doc[], id = ''): { errors: string[]; wa
     errors.push('Lieferant, Belegnummer und Leistung sind Pflicht.');
   if (!day.safeParse(f.issue).success || !day.safeParse(f.due).success || f.due < f.issue)
     errors.push('Belegdatum und Fälligkeit prüfen.');
-  if (
-    !f.gross ||
-    cents(f.net) + cents(f.tax) !== cents(f.gross) ||
-    Math.round((cents(f.net) * f.rate) / 100) !== cents(f.tax)
-  )
+  if (!f.gross || cents(f.net) + cents(f.tax) !== cents(f.gross) || !consistentTax(f))
     errors.push('Netto, Steuer und Brutto stimmen nicht überein.');
   if (f.iban && !validIban(f.iban.replace(/\s/g, '').toUpperCase()))
     errors.push('Die IBAN ist ungültig.');
@@ -272,6 +300,7 @@ export function inspect(f: Fields, docs: Doc[], id = ''): { errors: string[]; wa
     (d) =>
       d.id !== id &&
       d.direction === 'in' &&
+      d.kind !== 'credit' &&
       d.state === 'approved' &&
       normalize(d.fields.party) === normalize(f.party)
   );
@@ -283,6 +312,105 @@ export function inspect(f: Fields, docs: Doc[], id = ''): { errors: string[]; wa
   if (f.iban && last && normalize(last.fields.iban) !== normalize(f.iban))
     warnings.push('Bankverbindung geändert. Unabhängig beim Lieferanten prüfen.');
   if (!f.iban) warnings.push('Keine Bankverbindung angegeben.');
-  if (!f.rate) warnings.push('Grund für 0 % Umsatzsteuer prüfen.');
+  if (!f.rate || f.breakdown?.some((g) => !g.rate))
+    warnings.push('Grund für 0 % Umsatzsteuer prüfen.');
   return { errors, warnings };
+}
+
+/**
+ * Verify tax on every basis and reconcile all group totals with the invoice header.
+ * @param f - Confirmed fields or structured import.
+ * @returns Whether all rates, bases and header amounts agree.
+ */
+export function consistentTax(f: Fields): boolean {
+  const groups = f.breakdown ?? [f];
+  return (
+    (!f.breakdown || groups.length >= 2) &&
+    groups[0]?.rate === f.rate &&
+    groups.length === new Set(groups.map((g) => g.rate)).size &&
+    groups.every(
+      (g) =>
+        g.net > 0 &&
+        Math.round((cents(g.net) * g.rate) / 100) === cents(g.tax) &&
+        cents(g.net) + cents(g.tax) === cents(g.gross)
+    ) &&
+    (['net', 'tax', 'gross'] as const).every(
+      (k) => groups.reduce((n, g) => n + cents(g[k]), 0) === cents(f[k])
+    )
+  );
+}
+/**
+ * Calculate the unpaid balance without changing the historical gross amount.
+ * @param doc - Current ledger record.
+ * @returns Remaining amount in EUR, including any credit offsets.
+ */
+export function outstanding(doc: Doc): number {
+  if (doc.paid || doc.state !== 'approved') return 0;
+  const settled = (doc.payments ?? []).reduce(
+    (n, p) => n + cents(p.amount),
+    cents(doc.credited ?? 0)
+  );
+  return (cents(doc.fields.gross) - settled) / 100;
+}
+/**
+ * Group rounded line values by VAT rate before computing tax on each subtotal.
+ * @param items - Checked invoice lines.
+ * @param rates - One explicitly confirmed rate per line.
+ * @returns Amounts for booking and preview.
+ */
+export function vatGroups(
+  items: Pick<InvoiceRow['items'][number], 'total'>[],
+  rates: Rate[]
+): TaxGroup[] {
+  requireThat(rates.length === items.length, 'Steuersatz je Position prüfen.');
+  const groups = new Map<Rate, number>();
+  rates.forEach((rate, i) => groups.set(rate, (groups.get(rate) ?? 0) + cents(items[i].total)));
+  return [...groups].map(([rate, net]) => {
+    requireThat(net > 0, 'Nettobetrag je Steuersatz muss positiv sein.');
+    const tax = Math.round((net * rate) / 100);
+    return { rate, net: net / 100, tax: tax / 100, gross: (net + tax) / 100 };
+  });
+}
+/**
+ * Choose the default domestic SKR03 sales account for one VAT group.
+ * @param rate - Output VAT percentage.
+ * @returns Suggested account number.
+ */
+export function revenueAccount(rate: Rate): string {
+  return rate === 19 ? '8400' : rate === 7 ? '8300' : '8200';
+}
+
+/**
+ * Calculate the reversible amount and remaining VAT for a commercial credit note.
+ * @param d - Original document.
+ * @param docs - Current ledger.
+ * @param rate - A single statutory tax group of the original.
+ * @param net - Requested credit in EUR.
+ * @returns Tax, gross and balance in cents and whether a refund must be reconciled.
+ */
+export function creditAmount(
+  d: Doc,
+  docs: Doc[],
+  rate: Rate,
+  net: number
+): { gross: number; tax: number; remaining: number; refund: boolean } {
+  requireThat(net > 0, 'Positiven Nettobetrag angeben.');
+  const base = (d.fields.breakdown ?? [d.fields]).find((b) => b.rate === rate);
+  requireThat(base, 'Steuersatz nicht in der Rechnung enthalten.');
+  const prior = docs.filter(
+    (r) => r.kind === 'credit' && r.relatedId === d.id && r.fields.rate === rate
+  );
+  const available = cents(base.net) - prior.reduce((n, r) => n + cents(r.fields.net), 0);
+  requireThat(cents(net) <= available, 'Gutschrift übersteigt den ursprünglichen Nettobetrag.');
+  // Derive VAT from the remaining tax basis so multiple credits never lose a rounding cent.
+  const tax =
+    cents(base.tax) -
+    prior.reduce((n, r) => n + cents(r.fields.tax), 0) -
+    Math.round(((available - cents(net)) * rate) / 100);
+  const gross = tax + cents(net);
+  const remaining = cents(outstanding(d));
+  requireThat(!remaining || gross <= remaining, 'Gutschrift übersteigt offenen Betrag.');
+  const refund = remaining === 0;
+
+  return { tax, gross, remaining, refund };
 }

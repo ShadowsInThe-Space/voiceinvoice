@@ -50,6 +50,8 @@ Das Kontrollzentrum verwaltet weder profilfreie MCP-Rechner noch andere Profile,
 | `invoice_validate`      | `finance:calculate` | Zusätzlich `expected` mit `subtotal`, `taxAmount` und `total` als Dezimalstrings mit zwei Nachkommastellen. Liefert Abweichungen und korrekte Beträge. Prüft nur die Rechnungssummen. |
 | `finance_calculate_vat` | `finance:calculate` | Aus `{"net":"160","taxRate":"19"}` werden 30,40 € Umsatzsteuer und 190,40 € brutto.                                                                                                   |
 | `customer_search`       | `customers:lookup`  | Exakter `name`, maximal zwei IDs. Bei mehreren Treffern die Zuordnung mit dem Menschen klären.                                                                                        |
+| `finance_briefing`      | `finance:summary`   | Tagesüberblick ohne Parameter. Summen und Anzahlen ohne Kundennamen oder Belegtexte.                                                                                                  |
+| `finance_tax_forecast`  | `finance:summary`   | Zeitraum `month`, `quarter` oder `year`, optionale Gewinnrücklage und erwartete Beträge. Planung nach Belegdatum.                                                                     |
 | `invoice_search`        | `invoices:lookup`   | Exakte `number`, liefert ID, Status, Währung und Bruttobetrag oder `null`.                                                                                                            |
 | `invoice_create_draft`  | `invoices:draft`    | Positionen, `customerId` und eine neue `requestId` (UUID). Liefert ID, vorläufige Nummer, `replayed` und `requiresReview`.                                                            |
 
@@ -74,6 +76,23 @@ Beispiel für `invoice_calculate`
 Die Beratung kostet 4.687,50 € abzüglich 351,56 € Rabatt. Mit den Fahrtkosten ergeben sich **4.520,94 € netto, 858,98 € Steuer und 5.379,92 € brutto**.
 
 Das Paket `@voiceinvoice/financial-engine` rundet Positionswert und Rabatt jeweils kaufmännisch auf Cent und die Steuer einmal auf die Nettosumme. Es unterstützt 1 bis 100 Positionen in EUR mit einem Steuersatz von 0, 7 oder 19 %. Für Mengen sind bis zu fünf Vor- und vier Nachkommastellen erlaubt, für Nettopreise acht Vor- und zwei Nachkommastellen. Rabatte liegen zwischen 0 und 100 % mit bis zu zwei Nachkommastellen. Der Dezimaltrenner ist ein Punkt. Die Nettosumme ist auf 99.999.999.999,99 € begrenzt.
+
+### Geschäftsberichte erlauben
+
+Das zusätzliche Recht `finance:summary` gibt aggregierte Unternehmenszahlen frei. Dafür das Finanzbüro des vorgesehenen Mandanten einmal öffnen und dessen SQLite-Datei separat konfigurieren. Ein Wechsel der Firma im Desktop schaltet den MCP-Prozess nicht um. Das reine Rechenrecht `finance:calculate` genügt für Berichte nicht. Der Notstopp und Einzelrechte gelten auch für die beiden Berichtswerkzeuge. Die übermittelten Summen bleiben vertrauliche Finanzdaten.
+
+Beispiel für `finance_tax_forecast` mit einem Quartalsszenario in Euro. Die Annahmen verändern keine Buchung.
+
+```json
+{
+  "period": "quarter",
+  "reservePercent": 20,
+  "expected": {
+    "sales": { "net": 200, "rate": 19 },
+    "costs": { "net": 100, "rate": 7 }
+  }
+}
+```
 
 ## Optional mit einem Desktop-Profil arbeiten
 

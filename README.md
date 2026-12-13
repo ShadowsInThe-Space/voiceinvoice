@@ -17,7 +17,11 @@ Der Desktop-Server liest die Variablen aus seiner Prozessumgebung. Für die Neob
 
 ## Features
 
-Das [Finanzbüro](docs/finanzbuero.md) verbindet Belegeingang, Freigabe, Archiv, Bankabgleich und DATEV-Export. Es enthält auch Kundenprofile, wiederkehrende Rechnungen und den Finanzdialog.
+Das [Finanzbüro](docs/finanzbuero.md) verbindet Belegeingang, Freigabe, Archiv, Bankabgleich und DATEV-Export. Unter **Briefing** zeigt es offene Posten, Fristen und Steuerszenarien. Kundenprofile und Verträge liefern Vorlagen für den Finanzdialog.
+
+- [Angebote und Projektzeiten](docs/p2-offers.md) sowie [Teilzahlungen, Gutschriften und Abschläge](docs/p2-accounting.md)
+- [Postfach und PSD2-Bankabruf](docs/p2-connectors.md) und [verschlüsseltes Kundenportal](docs/p2-portal.md)
+- [Mobile Offline-App](docs/p2-mobile.md) sowie [Mandanten und verschlüsselte Backups](docs/p2-profiles.md)
 
 - **[E-Rechnung](docs/e-rechnung.md)** — Gespeicherte Rechnungen lokal als XRechnung oder ZUGFeRD herunterladen.
 - **[Agenten-Kontrollzentrum](apps/mcp-server/README.md#agenten-kontrollzentrum)** — Zugriffe im Desktop-Profil einschränken, Entwürfe freigeben und neue Aufrufe sperren.

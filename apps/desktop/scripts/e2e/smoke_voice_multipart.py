@@ -211,6 +211,8 @@ def main():
                     if args.finance:
                         subprocess.run(["node", str(Path(__file__).with_name("smoke_finance.mjs")),
                                         origin, invoice_id, str(args.export_dir)], env=env, check=True, timeout=100)
+                        subprocess.run(["node", str(DESKTOP / "tests/finance/mobile-desktop.mjs"),
+                                        origin, str(audio)], env=env, check=True, timeout=90)
             finally:
                 child.terminate()
                 child.wait(timeout=10)

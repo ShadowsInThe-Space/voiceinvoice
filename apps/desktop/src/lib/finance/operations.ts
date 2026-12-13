@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { credit } from './credits';
+import { priceInvoice } from '@voiceinvoice/financial-engine';
 import { hasConsistentAmounts } from '../pipeline/invoice-amounts';
 import { parseGermanDate, parseGermanAmount, parseCSVLine } from '../bank/csv-parser';
-import { append, archiveBase, hash, option, original, type Tx } from './journal';
+import { append, archiveBase, hash, option, original, snapshot, type Tx } from './journal';
 import {
+  cents,
+  outstanding,
+  vatGroups,
+  revenueAccount,
+  type Rate,
   requireThat,
   FinanceError,
   inspect,
@@ -52,7 +59,15 @@ export async function receive(
   await append(tx, doc, 'Eingelesen', '', bytes);
   return doc.id;
 }
-async function createDraft(tx: Tx, s: State, p: Proposal, id: string): Promise<string> {
+/**
+ * Persist the checked proposal and its line items in the caller's transaction.
+ * @param tx - Active local transaction.
+ * @param s - Customers of the selected profile.
+ * @param p - Validated proposal.
+ * @param id - Stable key for the source request.
+ * @returns The stored draft ID.
+ */
+export async function createDraft(tx: Tx, s: State, p: Proposal, id: string): Promise<string> {
   requireThat(
     s.customers.some((c) => c.id === p.customerId),
     'Kunde nicht verfügbar.'
@@ -73,7 +88,8 @@ async function createDraft(tx: Tx, s: State, p: Proposal, id: string): Promise<s
   });
   return result.id;
 }
-async function issue(tx: Tx, s: State, c: Extract<Command, { type: 'issue' }>): Promise<void> {
+type Issue = Extract<Command, { type: 'issue' }>;
+function draftForRelease(s: State, c: Issue | Extract<Command, { type: 'advance' }>): InvoiceRow {
   const i = s.invoices.find((row) => row.id === c.id);
   requireThat(
     i && draftStatus(i.status) && i.version === c.version && !s.docs.some((d) => d.id === i.id),
@@ -93,12 +109,67 @@ async function issue(tx: Tx, s: State, c: Extract<Command, { type: 'issue' }>): 
     i.party.trim() && i.party !== 'Unbekannter Kunde' && i.number.trim(),
     'Empfänger und Nummer sind erforderlich.'
   );
+  return i;
+}
+async function issue(tx: Tx, s: State, c: Issue, advanceFor?: string): Promise<void> {
+  const i = draftForRelease(s, c);
+  const net = i.subtotal;
+  const rates = c.rates ?? i.items.map(() => i.taxRate as Rate);
+  const groups = vatGroups(i.items, rates);
+  const tax = groups.reduce((n, g) => n + cents(g.tax), 0);
+  const total = (cents(net) + tax) / 100;
+  const mixed = groups.length > 1;
+  const rate = groups[0].rate;
+  const taxRate = mixed ? -1 : rate;
+  const previous = s.docs.find(
+    (d) => d.kind === 'advance' && d.relatedId === i.id && d.state === 'approved'
+  );
+  if (previous) {
+    requireThat(previous.paid, 'Abschlag zuerst vollständig zuordnen.');
+    const advance = s.invoices.find((r) => r.id === previous.id);
+    requireThat(
+      advance &&
+        advance.customerId === i.customerId &&
+        !mixed &&
+        rate === previous.fields.rate &&
+        i.items.some(
+          (row) =>
+            row.description === 'Abzüglich Abschlag ' + previous.fields.number &&
+            row.quantity === 1 &&
+            row.total === -previous.fields.net
+        ),
+      'Kunde, Steuersatz oder Abschlagsposition geändert.'
+    );
+  }
+  const link = advanceFor
+    ? { kind: 'advance' as const, relatedId: advanceFor }
+    : previous
+      ? { kind: 'final' as const, relatedId: previous.id }
+      : {};
   const due = plusDays(s.today, c.terms);
   const source = Buffer.from(
-    JSON.stringify({ ...i, terms: c.terms, date: s.today, due, status: 'PENDING' }, null, 2)
+    JSON.stringify(
+      {
+        ...i,
+        outstanding: total,
+        ...link,
+        taxRate,
+        taxAmount: tax / 100,
+        total,
+        lineRates: rates,
+        terms: c.terms,
+        date: s.today,
+        due,
+        status: 'PENDING',
+      },
+      null,
+      2
+    )
   );
   const doc: Doc = {
     ...archiveBase(i.id, hash(source), s.today),
+    ...link,
+    lineRates: rates,
     direction: 'out',
     format: 'json',
     fields: {
@@ -106,13 +177,14 @@ async function issue(tx: Tx, s: State, c: Extract<Command, { type: 'issue' }>): 
       number: i.number,
       description: i.items[0].description,
       net,
-      tax: i.taxAmount,
-      gross: i.total,
-      rate: i.taxRate as 0 | 7 | 19,
+      tax: tax / 100,
+      gross: total,
+      rate,
+      ...(mixed ? { breakdown: groups } : {}),
       issue: s.today,
       due,
       iban: '',
-      account: i.taxRate === 19 ? '8400' : i.taxRate === 7 ? '8300' : '8200',
+      account: revenueAccount(rate),
     },
     items: i.items.map((r) => r.description.trim() + ' · ' + r.total.toFixed(2) + ' EUR'),
     notes: [],
@@ -121,30 +193,95 @@ async function issue(tx: Tx, s: State, c: Extract<Command, { type: 'issue' }>): 
   await tx.invoice.update({
     where: { id: i.id, status: i.status, updatedAt: new Date(c.version) },
     data: {
+      taxRate,
+      taxAmount: tax / 100,
+      total,
       paymentTerms: String(c.terms),
       issuedAt: new Date(s.today),
       dueAt: new Date(due),
       status: 'PENDING',
     },
   });
-  await append(tx, doc, 'Ausgang freigegeben', '', source);
+  await append(
+    tx,
+    doc,
+    advanceFor
+      ? 'Abschlag freigegeben'
+      : previous
+        ? 'Schlussrechnung freigegeben'
+        : 'Ausgang freigegeben',
+    previous?.fields.number ?? '',
+    source
+  );
+}
+async function advance(tx: Tx, s: State, c: Extract<Command, { type: 'advance' }>): Promise<void> {
+  const row = draftForRelease(s, c);
+  requireThat(
+    c.net < row.subtotal &&
+      !s.docs.some((d) => d.kind === 'advance' && d.relatedId === row.id && d.state === 'approved'),
+    'Abschlag bereits erstellt oder Betrag zu hoch.'
+  );
+  const id = await createDraft(
+    tx,
+    s,
+    proposal.parse({
+      customerId: row.customerId,
+      rate: row.taxRate,
+      terms: c.terms,
+      items: [
+        {
+          description: ('Abschlag zu ' + row.number + ' · ' + row.items[0].description).slice(
+            0,
+            250
+          ),
+          quantity: 1,
+          unitPrice: c.net,
+        },
+      ],
+    }),
+    'advance-' + hash(row.id + c.version)
+  );
+  const next = await snapshot(tx);
+  const part = next.invoices.find((i) => i.id === id)!;
+  const deduction = {
+    description: 'Abzüglich Abschlag ' + part.number,
+    quantity: 1,
+    unitPrice: -c.net,
+    total: -c.net,
+  };
+  const { total, subtotal, taxAmount } = priceInvoice([...row.items, deduction], row.taxRate);
+  requireThat(
+    cents(total) + cents(part.total) === cents(row.total),
+    'Rundungsdifferenz. Bitte Abschlag um einen Cent ändern.'
+  );
+  await tx.invoice.update({
+    where: { id: row.id, status: row.status, updatedAt: new Date(c.version) },
+    data: { total, subtotal, taxAmount, items: { create: deduction } },
+  });
+  await issue(tx, next, { type: 'issue', id, terms: c.terms, version: part.version }, row.id);
 }
 async function reconcile(tx: Tx, s: State, id: string, transaction: string): Promise<void> {
   const bank = s.bank.find((b) => b.id === transaction);
   requireThat(bank && bank.matches.includes(id), 'Zahlung nicht mehr offen oder Betrag unpassend.');
   const doc = s.docs.find((d) => d.id === id);
-  if (bank.amount > 0) {
-    const invoice = s.invoices.find((i) => i.id === id);
-    requireThat(invoice && openStatus(invoice.status), 'Rechnung nicht offen.');
-    await tx.invoice.update({
-      where: { id, status: invoice.status, total: bank.amount },
-      data: { status: 'PAID', paidAt: new Date(bank.date) },
-    });
-  } else
+  const amount = Math.abs(bank.amount);
+  const invoice = s.invoices.find((i) => i.id === id);
+  const remainder = cents(doc ? outstanding(doc) : (invoice?.total ?? 0)) - cents(amount);
+  requireThat(remainder >= 0 && (doc || !remainder), 'Zahlungsbetrag unzulässig.');
+  if (doc) {
     requireThat(
-      doc && doc.direction === 'in' && !doc.paid && doc.state === 'approved',
-      'Unbekannter Beleg.'
+      bank.amount > 0 === ((doc.direction === 'out') !== (doc.kind === 'credit')),
+      'Falsche Zahlungsrichtung.'
     );
+  }
+  if (!doc || (doc.direction === 'out' && doc.kind !== 'credit')) {
+    requireThat(invoice && openStatus(invoice.status), 'Rechnung nicht offen.');
+    if (remainder === 0)
+      await tx.invoice.update({
+        where: { id, status: invoice.status, total: invoice.total, deletedAt: null },
+        data: { status: 'PAID', paidAt: new Date(bank.date) },
+      });
+  }
   await tx.bankTransaction.update({
     where: { id: transaction, reconciled: false, deletedAt: null },
     data: { matchedInvoiceId: id, reconciled: true },
@@ -152,8 +289,12 @@ async function reconcile(tx: Tx, s: State, id: string, transaction: string): Pro
   if (doc)
     await append(
       tx,
-      { ...doc, paid: bank.date },
-      'Zahlung zugeordnet',
+      {
+        ...doc,
+        paid: remainder ? '' : bank.date,
+        payments: [...(doc.payments ?? []), { date: bank.date, amount, transaction }],
+      },
+      remainder ? 'Teilzahlung zugeordnet' : 'Zahlung zugeordnet',
       bank.date + ' · ' + transaction
     );
 }
@@ -223,20 +364,30 @@ async function importBank(tx: Tx, csv: string): Promise<string> {
  */
 export async function apply(tx: Tx, s: State, c: Command): Promise<string> {
   switch (c.type) {
+    case 'advance':
+      await advance(tx, s, c);
+      return 'Abschlag freigegeben. Schlussentwurf um den Abschlag gekürzt.';
+    case 'credit':
+      await credit(tx, s, c);
+      return 'Rechnungskorrektur archiviert.';
     case 'issue':
       await issue(tx, s, c);
       return 'Verbindlich freigegeben und archiviert.';
     case 'correct': {
       const doc = s.docs.find((d) => d.id === c.id);
       requireThat(
-        doc && doc.direction === 'out' && doc.state === 'reversed' && !doc.replacement,
+        doc &&
+          doc.kind !== 'advance' &&
+          doc.direction === 'out' &&
+          doc.state === 'reversed' &&
+          !doc.replacement,
         'Storno ohne Korrekturentwurf erforderlich.'
       );
       const bytes = await original(tx, doc.digest);
       const old = JSON.parse(Buffer.from(bytes).toString('utf8')) as InvoiceRow;
       const p = proposal.parse({
         customerId: old.customerId,
-        rate: old.taxRate,
+        rate: old.lineRates?.[0] ?? old.taxRate,
         terms: old.terms,
         items: old.items.map(({ description, quantity, unitPrice }) => ({
           description,
@@ -265,12 +416,32 @@ export async function apply(tx: Tx, s: State, c: Command): Promise<string> {
       await original(tx, doc.digest);
       if (c.type === 'reverse') {
         requireThat(
-          doc.state === 'approved' && !doc.paid,
+          doc.state === 'approved' &&
+            !doc.paid &&
+            !doc.payments?.length &&
+            !doc.credited &&
+            doc.kind !== 'credit',
           'Nur offene Buchungen können storniert werden.'
         );
         if (doc.direction === 'out') {
           const row = s.invoices.find((i) => i.id === doc.id);
           requireThat(row && openStatus(row.status), 'Rechnung nicht mehr offen.');
+          if (doc.kind === 'advance') {
+            const final = s.invoices.find((i) => i.id === doc.relatedId);
+            const ref = 'Abzüglich Abschlag ' + doc.fields.number;
+            requireThat(
+              final && draftStatus(final.status) && final.items.some((r) => r.description === ref),
+              'Schlussentwurf fehlt.'
+            );
+            const { total, taxAmount, subtotal } = priceInvoice(
+              final.items.filter((r) => r.description !== ref),
+              final.taxRate
+            );
+            await tx.invoice.update({
+              where: { id: final.id, status: final.status },
+              data: { total, subtotal, taxAmount, items: { deleteMany: { description: ref } } },
+            });
+          }
           await tx.invoice.update({
             where: { id: doc.id, status: row.status },
             data: { status: 'CANCELLED' },
@@ -284,6 +455,11 @@ export async function apply(tx: Tx, s: State, c: Command): Promise<string> {
         await append(tx, { ...doc, state: 'rejected' }, 'Verworfen', c.reason);
         return 'Beleg verworfen und archiviert.';
       }
+      requireThat(
+        !doc.fields.breakdown ||
+          JSON.stringify(doc.fields.breakdown) === JSON.stringify(c.fields.breakdown),
+        'Steuergruppen des Originals prüfen.'
+      );
       const { errors, warnings } = inspect(c.fields, s.docs, c.id);
       requireThat(!errors.length, errors.join(' '));
       requireThat(

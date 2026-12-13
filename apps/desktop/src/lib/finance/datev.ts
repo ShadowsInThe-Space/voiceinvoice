@@ -1,4 +1,4 @@
-import { requireThat, type TaxConfig, type Doc } from './model';
+import { revenueAccount, requireThat, type TaxConfig, type Doc } from './model';
 
 // DATEV Buchungsstapel v13. Do not silently shift the columns used by Kanzlei-Rechnungswesen.
 const headers = [
@@ -144,8 +144,7 @@ export function datev(docs: Doc[], config: TaxConfig, now = new Date()): Buffer 
     for (const reverse of [false, true]) {
       const date = reverse ? doc.reversed : f.issue;
       if (!date.startsWith(month)) continue;
-      const row = headers.map(() => ''),
-        sale = doc.direction === 'out';
+      const sale = doc.direction === 'out';
       requireThat(f.gross < 100000000 && f.gross > 0, 'Betrag außerhalb des DATEV-Formats.');
       const ref = f.number.replace(/[^A-Za-z0-9._/-]/g, '').slice(0, 36);
       const key = String(sale) + String(reverse) + ref;
@@ -154,16 +153,26 @@ export function datev(docs: Doc[], config: TaxConfig, now = new Date()): Buffer 
         'Mehrdeutige Belegnummer im DATEV-Stapel. Kontenzuordnung prüfen.'
       );
       used.add(key);
-      row[0] = f.gross.toFixed(2).replace('.', ',');
-      row[1] = quoted(sale !== reverse ? 'S' : 'H');
-      row[2] = '"EUR"';
-      row[6] = sale ? config.debtor : config.creditor;
-      row[7] = f.account;
-      row[8] = !sale && f.rate ? (f.rate === 19 ? '9' : '8') : '';
-      row[9] = date.slice(8) + date.slice(5, 7);
-      row[10] = quoted(ref);
-      row[13] = quoted(((reverse ? 'Storno ' : '') + f.party + ' ' + f.description).slice(0, 60));
-      lines.push(row.join(';'));
+      for (const group of f.breakdown ?? [f]) {
+        const row = headers.map(() => '');
+        row[0] = group.gross.toFixed(2).replace('.', ',');
+        row[1] = quoted((sale !== reverse) !== (doc.kind === 'credit') ? 'S' : 'H');
+        row[2] = '"EUR"';
+        row[6] = sale ? config.debtor : config.creditor;
+        row[7] = sale && f.breakdown ? revenueAccount(group.rate) : f.account;
+        row[8] = !sale && group.rate ? (group.rate === 19 ? '9' : '8') : '';
+        row[9] = date.slice(8) + date.slice(5, 7);
+        row[10] = quoted(ref);
+        row[13] = quoted(
+          (
+            (reverse ? 'Storno ' : doc.kind === 'credit' ? 'Korrektur ' : '') +
+            f.party +
+            ' ' +
+            f.description
+          ).slice(0, 60)
+        );
+        lines.push(row.join(';'));
+      }
     }
   }
   requireThat(lines.length, 'Keine freigegebenen Buchungen für diesen Monat.');

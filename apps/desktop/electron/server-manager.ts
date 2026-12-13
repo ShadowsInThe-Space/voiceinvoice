@@ -2,17 +2,23 @@ import { randomBytes } from 'node:crypto';
 import { app, type WebContents } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
+import { serverEnvironment } from './lib/profiles';
 import { ensureDatabaseExists, getDatabaseUrl } from './lib/database-path';
 
 /** Runs the packaged Next.js API and renderer together on loopback. */
 export class ServerManager {
+  /**
+   * Bind the child server to the profile chosen by the desktop process.
+   * @param active - Immutable tenant ID.
+   */
+  constructor(private readonly active = 'default') {}
   readonly origin = 'http://127.0.0.1:3000';
   private readonly token = randomBytes(32).toString('hex');
   private child: ChildProcess | undefined;
 
   /**
    * Attach credentials only to local API calls from the app window.
-   * @param contents
+   * @param contents - Web contents of the selected desktop session.
    */
   authorize(contents: WebContents): void {
     const id = contents.id;
@@ -34,14 +40,13 @@ export class ServerManager {
     const child = spawn(process.execPath, [join(cwd, 'server.js')], {
       cwd,
       env: {
-        ...process.env,
+        ...serverEnvironment(process.env, this.active, getDatabaseUrl()),
         VOICEINVOICE_DESKTOP_TOKEN: this.token,
         VOICEINVOICE_DATA_DIR: join(app.getPath('userData'), 'data'),
         ELECTRON_RUN_AS_NODE: '1',
         HOSTNAME: '127.0.0.1',
         PORT: '3000',
         NODE_ENV: 'production',
-        DATABASE_URL: getDatabaseUrl(),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

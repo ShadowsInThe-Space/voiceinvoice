@@ -11,6 +11,7 @@ import { z } from 'zod';
 import {
   calculateInvoice,
   calculateVat,
+  forecastInput,
   invoiceInput,
   vatInput,
 } from '@voiceinvoice/financial-engine';
@@ -19,6 +20,7 @@ import { type DesktopInvoices, DraftError, draftInput, fingerprint } from './inv
 /** Least-privilege capabilities. An HTTP token may narrow but never expand this list. */
 export const scopes = [
   'finance:calculate',
+  'finance:summary',
   'customers:lookup',
   'invoices:lookup',
   'invoices:draft',
@@ -120,6 +122,20 @@ export function createServer(principal: Principal, db?: DesktopInvoices): Server
   );
 
   if (db) {
+    register(
+      'finance_briefing',
+      'finance:summary',
+      'Tagesüberblick in EUR. Offene Posten, Überfälligkeiten, Entwürfe, Kündigungsfristen und Monatssummen. Keine personenbezogenen Einzeldaten.',
+      z.strictObject({}),
+      () => db.report({})
+    );
+    register(
+      'finance_tax_forecast',
+      'finance:summary',
+      'Planung in EUR nach Belegdatum bis heute. Optionale Gewinnrücklage in Prozent. Vorsteuer vor Prüfung, keine Steuererklärung.',
+      forecastInput,
+      async (options) => (await db.report(options)).tax
+    );
     register(
       'customer_search',
       'customers:lookup',

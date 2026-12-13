@@ -12,6 +12,8 @@
  */
 
 import { app, BrowserWindow, ipcMain } from 'electron';
+import { selectProfile } from './lib/profile-session';
+import { registerProfiles } from './ipc/profiles';
 import * as path from 'path';
 import { createWindowConfig } from './window-manager';
 import { ServerManager } from './server-manager';
@@ -52,7 +54,8 @@ export function getMainWindow(): BrowserWindow | null {
  * Whether the app is running in development mode.
  */
 const isDev = !app.isPackaged && process.env.NODE_ENV === 'development';
-const server = new ServerManager();
+const profiles = selectProfile();
+const server = new ServerManager(profiles?.list().active);
 const rendererUrl = isDev
   ? (process.env.ELECTRON_DEV_URL ?? 'http://localhost:3002')
   : server.origin;
@@ -83,6 +86,12 @@ function createMainWindow(): BrowserWindow {
 
   // Cast to satisfy exactOptionalPropertyTypes with Electron types
   const win = new BrowserWindow(config as Electron.BrowserWindowConstructorOptions);
+
+  if (profiles) {
+    const { tenants, active } = profiles.list();
+    win.on('page-title-updated', (event) => event.preventDefault());
+    win.setTitle('VoiceInvoice · ' + tenants.find((t) => t.id === active)?.label);
+  }
 
   // Show window when ready to prevent visual flash
   win.once('ready-to-show', () => {
@@ -125,6 +134,7 @@ function getBankingContext(): BankingIpcContext {
 // Setup handlers
 function setupHandlers(): void {
   registerIpcHandlers(context);
+  if (profiles) registerProfiles(profiles, getMainWindow);
 
   // Banking handlers
   ipcMain.handle('banking:selectCsvFiles', () => selectCsvFilesHandler());

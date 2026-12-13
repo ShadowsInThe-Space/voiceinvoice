@@ -1,3 +1,4 @@
+import { defaultProfile } from '@/lib/server/local';
 /**
  * RAG Chat API Route
  *
@@ -120,7 +121,7 @@ export default async function handler(
       metadata: Record<string, unknown>;
       similarity: number;
     }> = [];
-    if (embeddingModel && supabaseUrl && supabaseKey) {
+    if (defaultProfile() && embeddingModel && supabaseUrl && supabaseKey) {
       try {
         const queryEmbedding = await control.run(chatAgent, 'search', 'neobox_embed', () =>
           embedOnNeobox(query, embeddingModel)
