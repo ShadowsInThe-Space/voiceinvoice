@@ -46,9 +46,16 @@ def model_fixture(audio):
             elif self.path == "/v1/chat/completions":
                 chat = json.loads(body)
                 prompt = chat["messages"][0]["content"]
-                assert chat["model"] == "fixture-text"
-                assert "[EMAIL]" in prompt and "demo@example.invalid" not in prompt
-                reply = {"choices": [{"message": {"content": json.dumps(EXTRACTION)}}]}
+                if chat["model"] == "fixture-vision":
+                    assert prompt[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+                    receipt = dict(party="Papierprobe GmbH", number="PB-01", issue="2027-01-03",
+                                   due="2027-01-15", description="Papier", net=10, rate=19, tax=1.9,
+                                   gross=11.9, iban="", currency="EUR")
+                    reply = {"choices": [{"message": {"content": json.dumps(receipt)}}]}
+                else:
+                    assert chat["model"] == "fixture-text"
+                    assert "[EMAIL]" in prompt and "demo@example.invalid" not in prompt
+                    reply = {"choices": [{"message": {"content": json.dumps(EXTRACTION)}}]}
             else:
                 self.send_error(404)
                 return
@@ -154,7 +161,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--with-mcp", action="store_true", help="Check both directions with the built MCP server")
     parser.add_argument("--export-dir", type=Path, help="Check the control center and download synthetic files with Playwright")
+    parser.add_argument("--finance", action="store_true", help="Exercise approvals, imports, matching, contracts and accounting")
     args = parser.parse_args()
+    if args.finance and not args.export_dir:
+        parser.error("--finance needs --export-dir")
     entry = DESKTOP / ".next/standalone/apps/desktop/server.js"
     if not entry.is_file():
         raise SystemExit("Build the desktop app before running this smoke test.")
@@ -170,6 +180,7 @@ def main():
             token = secrets.token_hex(32)
             env = {**os.environ, "VOICEINVOICE_DESKTOP_TOKEN": token,
                    "VOICEINVOICE_DATA_DIR": temp, "N8N_INGEST_WEBHOOK": "", "DATABASE_URL": "file:" + db.as_posix(), "VOICE_STT_PROVIDER": "neobox",
+                   "NEOBOX_VISION_MODEL": "fixture-vision", "NEOBOX_VISION_BASE_URL": "",
                    "NEOBOX_BASE_URL": f"http://127.0.0.1:{models.server_port}/v1",
                    "NEOBOX_STT_BASE_URL": "", "NEOBOX_API_KEY": "", "VOICE_VERTEX_GEMINI_MODEL": "",
                    "NEOBOX_STT_MODEL": "fixture-speech", "NEOBOX_TEXT_MODEL": "fixture-text",
@@ -197,6 +208,9 @@ def main():
                     args.export_dir.mkdir(exist_ok=True, parents=True)
                     subprocess.run(["node", str(Path(__file__).with_name("smoke_einvoice.mjs")),
                                     origin, invoice_id, str(args.export_dir)], env=env, check=True, timeout=90)
+                    if args.finance:
+                        subprocess.run(["node", str(Path(__file__).with_name("smoke_finance.mjs")),
+                                        origin, invoice_id, str(args.export_dir)], env=env, check=True, timeout=100)
             finally:
                 child.terminate()
                 child.wait(timeout=10)

@@ -163,7 +163,7 @@ export function detectBankFormat(content: string): BankFormat | null {
  * @param delimiter - Field delimiter (default: ;)
  * @returns Array of field values
  */
-function parseCSVLine(line: string, delimiter: string = ';'): string[] {
+export function parseCSVLine(line: string, delimiter: string = ';'): string[] {
   const fields: string[] = [];
   let current = '';
   let inQuotes = false;

@@ -90,7 +90,7 @@ export function buildVoiceInvoiceDraft(
     customer,
     taxRate,
     ...priceInvoice(items, taxRate),
-    status: extraction.status || 'DRAFT',
+    status: 'DRAFT',
     createdAt: new Date().toISOString(),
     isExistingCustomer: Boolean(match),
   };

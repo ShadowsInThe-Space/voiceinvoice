@@ -222,6 +222,8 @@ export default function NewInvoicePage(): React.ReactElement {
         if (data.success && data.invoice) {
           // In eine lokale Konstante ziehen, damit TypeScript das Narrowing auch in Callbacks beibehaelt.
           const invoiceForEdit = data.invoice;
+          if (!['DRAFT', 'ENTWURF'].includes(invoiceForEdit.status))
+            throw new Error('Already issued');
           const taxRate = invoiceForEdit.taxRate ?? 19;
           const invoiceItems = invoiceForEdit.items ?? [];
 
@@ -401,6 +403,7 @@ export default function NewInvoicePage(): React.ReactElement {
             status: 'ENTWURF',
           },
           transcription: transcription,
+          edit: typeof router.query.edit === 'string' ? router.query.edit : undefined,
         }),
       });
 
@@ -1054,7 +1057,7 @@ export default function NewInvoicePage(): React.ReactElement {
                 ) : (
                   <Send size={16} />
                 )}
-                {isSaving ? 'Speichert...' : 'Dokument Finalisieren'}
+                {isSaving ? 'Speichert...' : 'Entwurf speichern'}
               </button>
             </div>
           )}

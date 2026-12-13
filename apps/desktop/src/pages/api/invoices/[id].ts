@@ -59,6 +59,14 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<InvoiceDetailResponse>
 ): Promise<void> {
+  if (req.method === 'DELETE' && typeof req.query.id === 'string') {
+    const result = await prisma.invoice.updateMany({
+      where: { id: req.query.id, status: { in: ['ENTWURF', 'DRAFT'] }, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+    res.status(result.count ? 200 : 409).json({ success: result.count === 1 });
+    return;
+  }
   if (req.method !== 'GET') {
     res.status(405).json({ success: false, error: 'Method not allowed' });
     return;
@@ -77,7 +85,7 @@ export default async function handler(
       where: { id, deletedAt: null, customer: { deletedAt: null } },
       include: {
         customer: true,
-        items: true,
+        items: { orderBy: { id: 'asc' } },
       },
     });
 

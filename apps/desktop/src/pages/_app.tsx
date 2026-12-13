@@ -7,6 +7,7 @@
  * @module pages/_app
  */
 
+import { MonitorBadge } from '@/components/finance/Monitor';
 import type { AppProps } from 'next/app';
 import '../styles/globals.css';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -28,6 +29,7 @@ import {
   Mic,
   BarChart3,
   Landmark,
+  BookOpen,
   ShieldCheck,
 } from 'lucide-react';
 import { AlertProvider } from '../contexts/AlertContext';
@@ -42,6 +44,7 @@ const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/invoices/new', label: 'Neue Rechnung', icon: FilePlus },
   { href: '/invoices', label: 'Rechnungen', icon: FileText },
+  { href: '/finance', label: 'Finanzbüro', icon: BookOpen },
   { href: '/banking', label: 'Banking', icon: Landmark },
   { href: '/workflows', label: 'Workflows', icon: BarChart3 },
   { href: '/agents', label: 'Agenten', icon: ShieldCheck },
@@ -202,6 +205,7 @@ export default function App({ Component, pageProps }: AppProps): React.ReactElem
                       className={cn('h-4 w-4', isActive ? 'text-primary' : 'text-muted-foreground')}
                     />
                     {item.label}
+                    {item.href === '/finance' && <MonitorBadge />}
                   </Link>
                 );
               })}

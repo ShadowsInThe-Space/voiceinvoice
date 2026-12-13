@@ -1,3 +1,4 @@
+import { roles, agent, roleKeys } from '@/lib/finance/advisors';
 import React, { useEffect, useRef, useState } from 'react';
 import type { Snapshot, Agent, command } from '@voiceinvoice/agent-control';
 import type { z } from 'zod';
@@ -16,6 +17,7 @@ const rights: Record<Agent['scopes'][number], string> = {
   search: 'Dokumente suchen',
 };
 const names: Record<string, string> = {
+  ...Object.fromEntries(roleKeys.map((key) => [agent(key).actor, roles[key].name])),
   chat: 'Dokumentenchat',
   voice: 'Sprachrechnung',
   tts: 'Cloud-Sprachausgabe',
@@ -91,6 +93,7 @@ export default function Agents(): React.ReactElement {
     { actor: 'tts', scopes: ['tts'] },
   ];
   const agents: Agent[] = [
+    ...roleKeys.map(agent),
     ...builtins.filter((a) => a.actor !== 'tts' || state.providers.tts),
     ...state.agents.filter((a) => !names[a.actor]),
   ];
@@ -166,7 +169,12 @@ export default function Agents(): React.ReactElement {
                   ? 'Zuletzt ' + new Date(seen.lastSeen).toLocaleString('de-DE')
                   : 'Noch kein Aufruf'}
               </p>
-              {a.actor === 'voice' ? (
+              {a.actor.startsWith('finance-') ? (
+                <p>
+                  Lokale Vorschläge ohne Versand oder Buchung. Nur auf Anforderung gehen
+                  Belegbilder, Prüfdaten oder Fragen an die Neobox.
+                </p>
+              ) : a.actor === 'voice' ? (
                 <p>
                   Audio an {audio}. Bereinigter Text an {text}.{' '}
                   {fallback

@@ -243,3 +243,21 @@ model AgentControl {
   id Int @id
   state String
 }
+
+// Profile-local journal. Never send these rows through customer or invoice sync.
+// Existing profiles are bootstrapped by lib/finance/journal.ts.
+model FinanceLog {
+  seq     Int    @id @default(autoincrement())
+  payload String
+  digest  String
+}
+
+model FinanceSource {
+  digest  String @id
+  content Bytes
+}
+
+model FinanceOption {
+  id    String @id
+  value String
+}

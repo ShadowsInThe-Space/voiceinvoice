@@ -1,11 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { z } from 'zod';
 import { hasConsistentAmounts } from '@/lib/pipeline/invoice-amounts';
-import { matchCustomer } from '@/lib/database/match-customer';
+
 import { prisma } from '@/lib/server/prisma';
 
 const amount = z.number().finite();
 const saveRequest = z.object({
+  edit: z.string().min(1).optional(),
   transcription: z.string().nullish(),
   invoice: z.object({
     number: z.string().min(1),
@@ -19,7 +20,7 @@ const saveRequest = z.object({
     taxRate: amount,
     taxAmount: amount,
     total: amount,
-    status: z.string().min(1),
+    status: z.enum(['ENTWURF', 'DRAFT']),
   }),
 });
 
@@ -55,14 +56,21 @@ export default async function handler(
         where: { name, deletedAt: null },
         select: { id: true },
       });
-      if (!customer) {
-        const candidates = await tx.customer.findMany({
-          where: { deletedAt: null },
-          select: { id: true, name: true },
+      if (!customer) customer = await tx.customer.create({ data: { name }, select: { id: true } });
+      if (parsed.data.edit) {
+        return tx.invoice.update({
+          where: { id: parsed.data.edit, deletedAt: null, status: { in: ['DRAFT', 'ENTWURF'] } },
+          data: {
+            number: invoice.number,
+            customerId: customer.id,
+            subtotal: invoice.subtotal,
+            taxRate: invoice.taxRate,
+            taxAmount: invoice.taxAmount,
+            total: invoice.total,
+            items: { deleteMany: {}, create: invoice.items },
+          },
+          select: { id: true },
         });
-        customer =
-          matchCustomer(name, candidates, 0.6) ??
-          (await tx.customer.create({ data: { name }, select: { id: true } }));
       }
       return tx.invoice.create({
         data: {
@@ -73,7 +81,7 @@ export default async function handler(
           taxAmount: invoice.taxAmount,
           total: invoice.total,
           currency: 'EUR',
-          status: invoice.status,
+          status: 'DRAFT',
           issuedAt: new Date(),
           dueAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
           notes: transcription || null,

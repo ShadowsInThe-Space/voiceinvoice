@@ -17,6 +17,8 @@ Der Desktop-Server liest die Variablen aus seiner Prozessumgebung. Für die Neob
 
 ## Features
 
+Das [Finanzbüro](docs/finanzbuero.md) verbindet Belegeingang, Freigabe, Archiv, Bankabgleich und DATEV-Export. Es enthält auch Kundenprofile, wiederkehrende Rechnungen und den Finanzdialog.
+
 - **[E-Rechnung](docs/e-rechnung.md)** — Gespeicherte Rechnungen lokal als XRechnung oder ZUGFeRD herunterladen.
 - **[Agenten-Kontrollzentrum](apps/mcp-server/README.md#agenten-kontrollzentrum)** — Zugriffe im Desktop-Profil einschränken, Entwürfe freigeben und neue Aufrufe sperren.
 - **[MCP für KI-Agenten](apps/mcp-server/README.md)** — Rechnungen lokal berechnen und prüfen. Zugriff auf das Desktop-Profil und das Anlegen von Entwürfen erfordern eine separate Freigabe.

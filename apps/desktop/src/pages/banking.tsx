@@ -281,7 +281,7 @@ export default function BankingPage(): React.ReactElement {
               <p className="font-medium text-gray-900 dark:text-white">Import abgeschlossen</p>
               <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
                 {importResult.imported} importiert, {importResult.duplicates} Duplikate,{' '}
-                {importResult.matched} automatisch zugeordnet
+                {importResult.matched} Zuordnungsvorschläge zur Prüfung
               </p>
             </div>
           </div>

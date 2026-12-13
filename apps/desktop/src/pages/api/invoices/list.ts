@@ -56,6 +56,7 @@ export default async function handler(
 
     // Fetch invoices with customer info, ordered by newest first
     const invoices = await prisma.invoice.findMany({
+      where: { deletedAt: null, customer: { deletedAt: null } },
       orderBy: { createdAt: 'desc' },
       include: {
         customer: true,
@@ -81,7 +82,7 @@ export default async function handler(
         taxAmount: invoice.taxAmount,
         grossAmount: invoice.total,
         currency: invoice.currency,
-        status: invoice.status,
+        status: invoice.status === 'ENTWURF' ? 'DRAFT' : invoice.status,
         description,
         customerId: invoice.customerId,
         customerName: invoice.customer.name,

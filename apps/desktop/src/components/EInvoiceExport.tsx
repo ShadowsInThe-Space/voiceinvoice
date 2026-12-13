@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { prepareInvoice, units } from '../lib/export/einvoice/invoice';
 import { cii } from '../lib/export/einvoice/cii';
 
+import { encode } from './finance/common';
 interface SavedInvoice {
+  id: string;
   invoiceNumber: string;
   date: Date;
   dueDate: Date;
@@ -64,6 +66,7 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const customer = invoice.customer;
+  const issued = invoice.status === 'PENDING';
   const defaults: Partial<Record<Field, string | undefined>> = {
     buyerName: customer.name,
     buyerEmail: customer.email,
@@ -93,7 +96,7 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
                     : 'text'
               }
               maxLength={200}
-              readOnly={key === 'buyerName'}
+              readOnly={key === 'buyerName' || (issued && ['issue', 'due'].includes(key))}
             />
           </label>
         ))}
@@ -148,6 +151,21 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
       } else {
         blob = new Blob([cii(data, 'xrechnung')], { type: 'application/xml' });
       }
+      if (issued) {
+        const result = await fetch('/api/finance', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          redirect: 'error',
+          body: JSON.stringify({
+            type: 'archiveExport',
+            id: invoice.id,
+            file: await encode(blob),
+            format: pdf ? 'pdf' : 'xml',
+          }),
+        });
+        if (!result.ok)
+          throw new Error('Das Original konnte nicht archiviert werden. Bitte Freigabe prüfen.');
+      }
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download =
@@ -173,8 +191,11 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
       </summary>
       <p className="my-4 text-muted-foreground">
         Für offene deutsche EUR-Rechnungen mit einheitlich 7 oder 19 % Umsatzsteuer und
-        SEPA-Überweisung. Alle Ergänzungen gelten nur für diesen Download. Kein Versand und keine
-        Statusänderung.
+        SEPA-Überweisung.{' '}
+        {issued
+          ? 'Der Export wird im lokalen Archiv abgelegt.'
+          : 'Export ohne Archivierung. Entwürfe vor dem Versand im Finanzbüro freigeben.'}{' '}
+        Kein Versand und keine Statusänderung.
       </p>
       {!supported ? (
         <p role="alert">Diese Rechnung wird für den strukturierten Export nicht unterstützt.</p>
