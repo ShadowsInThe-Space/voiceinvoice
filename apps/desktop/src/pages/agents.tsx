@@ -6,6 +6,7 @@ import type { providers, voiceAgent, chatAgent, speechAgent } from '@/lib/server
 
 type State = Snapshot & { providers: ReturnType<typeof providers> };
 const rights: Record<Agent['scopes'][number], string> = {
+  'finance:summary': 'Zusammengefasste Geschäfts- und Steuerzahlen lesen',
   'finance:calculate': 'Beträge berechnen',
   'customers:lookup': 'Kunden-ID suchen',
   'invoices:lookup': 'Status und Betrag lesen',
@@ -18,6 +19,9 @@ const rights: Record<Agent['scopes'][number], string> = {
 };
 const names: Record<string, string> = {
   ...Object.fromEntries(roleKeys.map((key) => [agent(key).actor, roles[key].name])),
+  'business-briefing': 'Geschäftsassistent',
+  'mail-import': 'Postfacheingang',
+  'bank-import': 'Bankabruf',
   chat: 'Dokumentenchat',
   voice: 'Sprachrechnung',
   tts: 'Cloud-Sprachausgabe',

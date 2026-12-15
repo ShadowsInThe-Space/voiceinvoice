@@ -7,6 +7,8 @@
  * @module pages/_app
  */
 
+import { Morning } from '@/components/finance/Briefing';
+import { ConnectorMonitor } from '@/components/finance/Connectors';
 import { MonitorBadge } from '@/components/finance/Monitor';
 import type { AppProps } from 'next/app';
 import '../styles/globals.css';
@@ -62,6 +64,17 @@ export default function App({ Component, pageProps }: AppProps): React.ReactElem
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+
+  const [company, showCompany] = useState('');
+  useEffect(() => {
+    if (!window.voiceinvoice?.profiles) return;
+    void window.voiceinvoice
+      .profiles({ type: 'status' })
+      .then(({ state }) => {
+        if (state) showCompany(state.tenants.find((t) => t.id === state.active)?.label ?? '');
+      })
+      .catch(() => showCompany('Profil nicht verfügbar'));
+  }, []);
 
   // Initialize Sentry Error Tracking
   useEffect(() => {
@@ -185,7 +198,7 @@ export default function App({ Component, pageProps }: AppProps): React.ReactElem
             {/* Nav Links */}
             <div className="flex flex-col gap-1 p-4">
               <div className="px-2 py-2 text-xs font-semibold uppercase text-muted-foreground tracking-wider">
-                Menu
+                {company ? 'Mandant · ' + company : 'Menü'}
               </div>
               {NAV_ITEMS.map((item) => {
                 const isActive =
@@ -283,6 +296,8 @@ export default function App({ Component, pageProps }: AppProps): React.ReactElem
             {/* Page Content */}
             <main id="main-content" className="flex-1 p-6 md:p-8">
               <SystemAlerts />
+              <ConnectorMonitor />
+              <Morning />
               <Component {...pageProps} />
             </main>
           </div>

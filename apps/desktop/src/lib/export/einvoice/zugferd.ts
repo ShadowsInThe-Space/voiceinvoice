@@ -132,16 +132,25 @@ export async function zugferd(
   data.items.forEach((item, i) => {
     const { quantity, unitPrice } = price(item);
     if (y < 100) y = 0;
-    row(i + 1 + '.  ' + item.description);
+    row(
+      i +
+        1 +
+        '.  ' +
+        item.description +
+        (data.lineRates ? ' · ' + data.lineRates[i] + ' % USt.' : '')
+    );
     row(
       `     ${String(quantity).replace('.', ',')} ${units[item.unit]}  ×  ${unitPrice.replace('.', ',')} EUR     =     ${money(item.total)}`,
       10
     );
   });
-  if (y < 160) y = 0;
+  if (y < 190) y = 0;
   y -= 12;
   row('Netto     ' + money(data.subtotal));
-  row('Umsatzsteuer ' + data.taxRate + ' %     ' + money(data.taxAmount));
+  if (data.breakdown) {
+    for (const g of data.breakdown)
+      row('Umsatzsteuer ' + g.rate + ' % auf ' + money(g.net) + '     ' + money(g.tax));
+  } else row('Umsatzsteuer ' + data.taxRate + ' %     ' + money(data.taxAmount));
   row('Gesamtbetrag     ' + money(data.total), 16, true);
   row('SEPA-Überweisung bis ' + date(data.due));
   row('IBAN   ' + seller.iban);

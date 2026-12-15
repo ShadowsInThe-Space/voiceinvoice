@@ -1,59 +1,10 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { draftStatus, eur, type InvoiceRow, type TaxConfig } from '@/lib/finance/model';
+import { Credit, Release, TaxLines } from './Adjustments';
+import { draftStatus, eur, outstanding, type TaxConfig } from '@/lib/finance/model';
 import { summary } from '@/lib/finance/advisors';
 import { btn, field, grid, Input, panel, primary, small, type Props } from './common';
 
-function Issue({ row, run }: { row: InvoiceRow; run: Props['run'] }): React.ReactElement {
-  const [terms, set] = useState(row.terms);
-  return (
-    <section className={panel}>
-      <h3 className="font-bold">
-        {row.number} · {row.party} · {eur(row.total)}
-      </h3>
-      {row.items.map((v, i) => (
-        <div key={i} className="flex justify-between gap-4">
-          <span>
-            {v.quantity} × {v.description} · {eur(v.unitPrice)}
-          </span>
-          <strong>{eur(v.total)}</strong>
-        </div>
-      ))}
-      <p className={small}>
-        Enthaltene Umsatzsteuer {eur(row.taxAmount)} · {row.taxRate} %
-      </p>
-      <div className="flex flex-wrap gap-3 items-end">
-        <Input
-          label="Zahlungsziel in Tagen"
-          type="number"
-          min={0}
-          max={365}
-          value={terms}
-          onChange={(e) => set(Number(e.target.value))}
-        />
-        <Link className={btn} href={'/invoices/new?edit=' + row.id}>
-          Bearbeiten
-        </Link>
-        <button
-          className={primary}
-          onClick={() => {
-            if (
-              window.confirm(
-                row.number +
-                  ' über ' +
-                  eur(row.total) +
-                  ' verbindlich freigeben? Änderungen sind danach nur per Storno möglich.'
-              )
-            )
-              void run({ type: 'issue', id: row.id, version: row.version, terms });
-          }}
-        >
-          Verbindlich freigeben
-        </button>
-      </div>
-    </section>
-  );
-}
 /**
  * Offer explicit release of versioned drafts.
  * @param root0 - View properties.
@@ -73,7 +24,7 @@ export function Approvals({ s, run, focus }: Props & { focus: string }): React.R
         Versand.
       </p>
       {draft.map((row) => (
-        <Issue key={row.id} row={row} run={run} />
+        <Release key={row.id + row.version} row={row} s={s} run={run} />
       ))}
       {!draft.length && (
         <p>
@@ -127,12 +78,33 @@ export function Archive({ s, run, focus }: Props & { focus: string }): React.Rea
         <details key={d.id} className={panel} open={d.id === focus || undefined}>
           <summary className="cursor-pointer font-semibold">
             {d.direction === 'in' ? 'Eingang' : 'Ausgang'} · {d.fields.party} · {d.fields.number} ·{' '}
-            {eur(d.fields.gross)} · {d.paid ? 'Bezahlt' : names[d.state]}
+            {d.kind === 'credit'
+              ? 'Gutschrift −'
+              : d.kind === 'advance'
+                ? 'Abschlag '
+                : d.kind === 'final'
+                  ? 'Schlussrechnung '
+                  : ''}
+            {eur(d.fields.gross)} · {d.paid ? 'Ausgeglichen' : names[d.state]}
+            {!d.paid && d.state === 'approved' && ' · Offen ' + eur(outstanding(d))}
           </summary>
           <p>
-            {d.fields.issue} · {d.fields.description} · Konto {d.fields.account} · USt.{' '}
-            {eur(d.fields.tax)}
+            {d.fields.issue} · {d.fields.description} ·{' '}
+            {d.fields.breakdown && d.direction === 'out'
+              ? 'Getrennte Erlöskonten'
+              : 'Konto ' + d.fields.account}{' '}
+            · USt. {eur(d.fields.tax)}
           </p>
+          {d.fields.breakdown && <TaxLines groups={d.fields.breakdown} />}
+          {d.payments?.map((p) => (
+            <p key={p.transaction}>
+              {p.date} · Zahlung {eur(p.amount)}
+            </p>
+          ))}
+          {!!d.credited && <p>Verrechnete Gutschriften {eur(d.credited)}</p>}
+          {d.kind !== 'credit' && d.kind !== 'advance' && d.state === 'approved' && (
+            <Credit s={s} run={run} doc={d} />
+          )}
           <p className={small + ' break-all'}>
             Mindestens bis {d.keep} · SHA-256 {d.digest}
           </p>
@@ -159,7 +131,7 @@ export function Archive({ s, run, focus }: Props & { focus: string }): React.Rea
                 Export {index + 1} ({e.format.toUpperCase()})
               </a>
             ))}
-            {d.direction === 'out' && (
+            {d.direction === 'out' && d.kind !== 'credit' && (
               <Link className={btn} href={'/invoices/' + d.id}>
                 Zur Rechnung
               </Link>
@@ -169,24 +141,31 @@ export function Archive({ s, run, focus }: Props & { focus: string }): React.Rea
                 Zur Korrektur
               </Link>
             )}
-            {d.direction === 'out' && d.state === 'reversed' && !d.replacement && (
-              <button className={btn} onClick={() => void run({ type: 'correct', id: d.id })}>
-                Korrekturentwurf anlegen
-              </button>
-            )}
-            {d.state === 'approved' && !d.paid && (
-              <button
-                className={btn}
-                onClick={() => {
-                  const reason = window.prompt(
-                    'Stornogrund angeben. Mit OK wird die Gegenbuchung erfasst.'
-                  );
-                  if (reason) void run({ type: 'reverse', id: d.id, reason });
-                }}
-              >
-                Stornieren
-              </button>
-            )}
+            {d.direction === 'out' &&
+              d.kind !== 'advance' &&
+              d.state === 'reversed' &&
+              !d.replacement && (
+                <button className={btn} onClick={() => void run({ type: 'correct', id: d.id })}>
+                  Korrekturentwurf anlegen
+                </button>
+              )}
+            {d.state === 'approved' &&
+              !d.paid &&
+              !d.payments?.length &&
+              !d.credited &&
+              d.kind !== 'credit' && (
+                <button
+                  className={btn}
+                  onClick={() => {
+                    const reason = window.prompt(
+                      'Stornogrund angeben. Mit OK wird die Gegenbuchung erfasst.'
+                    );
+                    if (reason) void run({ type: 'reverse', id: d.id, reason });
+                  }}
+                >
+                  Stornieren
+                </button>
+              )}
           </div>
         </details>
       ))}
@@ -202,6 +181,8 @@ export function Archive({ s, run, focus }: Props & { focus: string }): React.Rea
  * @returns CSV importer and payment candidates.
  */
 export function Bank({ s, run }: Props): React.ReactElement {
+  const balances = new Map(s.invoices.map((i) => [i.id, i.outstanding ?? i.total]));
+  for (const d of s.docs) balances.set(d.id, outstanding(d));
   const [choices, setChoices] = useState<Record<string, string>>({});
   return (
     <section className={panel}>
@@ -227,7 +208,9 @@ export function Bank({ s, run }: Props): React.ReactElement {
         }}
       />
       {s.bank.map((b) => {
-        const id = choices[b.id] ?? (b.matches.length === 1 ? b.matches[0] : '');
+        const exact = b.matches.filter((m) => balances.get(m) === Math.abs(b.amount));
+        const id = choices[b.id] ?? (exact.length === 1 ? exact[0] : '');
+        const partial = id && balances.get(id)! > Math.abs(b.amount);
         return (
           <div key={b.id} className="border-t border-border pt-4 space-y-3">
             <strong>
@@ -248,7 +231,7 @@ export function Bank({ s, run }: Props): React.ReactElement {
                       s.docs.find((d) => d.id === m)?.fields ?? s.invoices.find((i) => i.id === m);
                     return (
                       <option key={m} value={m}>
-                        {doc?.party} · {doc?.number}
+                        {doc?.party} · {doc?.number} · {eur(balances.get(m)!)} offen
                       </option>
                     );
                   })}
@@ -258,7 +241,7 @@ export function Bank({ s, run }: Props): React.ReactElement {
                   className={primary}
                   onClick={() => void run({ type: 'match', id, transaction: b.id })}
                 >
-                  Zahlung bestätigen
+                  {partial ? 'Teilzahlung bestätigen' : 'Zahlung bestätigen'}
                 </button>
               </div>
             ) : (

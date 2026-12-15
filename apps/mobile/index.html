@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#123532" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>VoiceInvoice mobil</title>
+    <link rel="icon" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <img width="40" height="40" alt="" src="icon-192.png" />
+      <strong>VoiceInvoice</strong>
+      <span id="offline" role="status">Mobil</span>
+    </header>
+    <main>
+      <section id="capture">
+        <p class="eyebrow">01 · Unterwegs</p>
+        <h1>Was möchten Sie erfassen?</h1>
+        <p>
+          Die Aufnahme bleibt auf diesem Gerät. Sie entscheiden, wann Sie die verschlüsselte Datei
+          auf Ihren Rechner übertragen.
+        </p>
+        <button id="record">
+          <svg
+            width="26"
+            height="26"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <rect x="9" y="2" width="6" height="13" rx="3" />
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
+          </svg>
+          Rechnung diktieren
+        </button>
+        <small>Bis zu 2 Minuten · Kunde, Leistung, Menge, Preis und Steuer nennen</small>
+        <input hidden type="file" id="photo" accept="image/jpeg,image/png" capture="environment" />
+        <button id="camera" class="secondary">
+          <svg
+            width="26"
+            height="26"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M3 7h4l2-3h6l2 3h4v13H3Z" />
+            <circle cx="12" cy="13" r="4" />
+          </svg>
+          Beleg fotografieren
+        </button>
+        <small>Originaldatei bis 8 MiB · JPEG oder PNG</small>
+        <input hidden type="file" id="library" accept="image/jpeg,image/png" />
+        <button id="browse" class="link">Vorhandenes Foto auswählen</button>
+      </section>
+      <section id="recording" hidden>
+        <p class="eyebrow">Mikrofon aktiv</p>
+        <h1>Ich nehme auf.</h1>
+        <p id="elapsed">0:00 / 2:00</p>
+        <button id="stop">Aufnahme beenden</button>
+        <button id="cancel" class="link">Abbrechen</button>
+      </section>
+      <section id="review" hidden>
+        <p class="eyebrow">02 · Prüfen</p>
+        <h1>Alles erfasst?</h1>
+        <audio id="audio" controls hidden></audio>
+        <img id="image" alt="Belegvorschau" hidden />
+        <p id="info"></p>
+        <button id="seal">Datei verschlüsseln</button>
+        <button class="link" id="discard">Verwerfen</button>
+      </section>
+      <section id="transfer" hidden>
+        <p class="eyebrow">03 · Übertragen</p>
+        <h1>Am Rechner öffnen</h1>
+        <p>
+          Die Datei speichern und z. B. per USB auf den Rechner übertragen. Dort im aktiven
+          Mandanten <strong>Finanzbüro → Mobil</strong> öffnen.
+        </p>
+        <a download id="save">Datei speichern</a>
+        <button id="share" class="secondary" hidden>Datei teilen</button>
+        <h2>Übertragungscode</h2>
+        <output id="code"></output>
+        <p>
+          Code separat sichern und am Rechner eingeben. Beim Verlassen der Seite geht der Code
+          verloren. Ohne Code ist die Datei nicht lesbar.
+        </p>
+        <button id="clear" class="link">Code löschen und neu starten</button>
+      </section>
+      <p id="error" role="alert" hidden></p>
+      <noscript>Für die lokale Verschlüsselung ist JavaScript erforderlich.</noscript>
+    </main>
+    <footer>
+      <details>
+        <summary>App installieren und offline nutzen</summary>
+        <p>
+          In Chrome im Menü „App installieren“ oder in Safari über „Teilen“ die Aktion „Zum
+          Home-Bildschirm“ wählen. Vor der ersten Offline-Aufnahme die Anzeige „Offline bereit“
+          abwarten.
+        </p>
+      </details>
+      <p>Kein automatischer Upload · Kamera und Mikrofon werden nur auf Wunsch aktiviert.</p>
+    </footer>
+  </body>
+</html>

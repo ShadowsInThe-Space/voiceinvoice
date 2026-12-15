@@ -2,6 +2,25 @@
 
 In der Desktop-App unter **Finanzbüro** arbeiten alle Ansichten mit dem ausgewählten lokalen SQLite-Profil. Der Agentenmonitor, die Spracherkennung und die Bildanalyse lassen sich unabhängig voneinander nutzen. Im Produktionsbetrieb braucht die API die lokale Electron-Sitzung. Der Entwicklungsserver ist nur für ein vertrauenswürdiges lokales System vorgesehen.
 
+## Geschäftsabläufe einrichten
+
+| Bereich                                     | Was Sie hier tun können                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [Buchhaltung](p2-accounting.md)             | Abschläge, Teilzahlungen, kaufmännische Gutschriften und mehrere Umsatzsteuersätze je Rechnung verwalten    |
+| [Angebote und Projektzeiten](p2-offers.md)  | Aus Gesprächsnotizen ein Angebot erstellen, die Annahme dokumentieren und geleistete Zeit abrechnen         |
+| [Datenquellen](p2-connectors.md)            | Einen Rechnungsordner in Microsoft 365 oder ein autorisiertes PSD2-Konto bei GoCardless zum Lesen verbinden |
+| [Kundenportal](p2-portal.md)                | Verschlüsselte Einzelfreigaben bereitstellen, eine Annahme prüfen oder einen GiroCode erzeugen              |
+| [Mobil](p2-mobile.md)                       | Eine Offline-Web-App installieren und verschlüsselte Fotos und Diktate auf den Desktop übernehmen           |
+| [Mandanten und Sicherungen](p2-profiles.md) | Firmen lokal trennen, Backups verschlüsseln und in einem neuen Profil wiederherstellen                      |
+
+## Briefing und Steuerplanung
+
+**Briefing** zeigt offene Forderungen, fällige Zahlungen, Entwürfe, ungeprüfte Eingänge und Kündigungsfristen der nächsten 30 Tage. Der Bericht lässt sich für den laufenden Monat, das Quartal oder das Kalenderjahr abrufen. Auf Wunsch erscheint ab 7 Uhr Berliner Zeit einmal täglich ein Überblick, sobald die App geöffnet und sichtbar ist. Die Einstellung und das Datum bleiben im jeweiligen Browserprofil. Das Kontrollzentrum kann den Geschäftsassistenten sowie die optionale Priorisierung separat sperren.
+
+Für die **Gewinnrücklage** geben Sie selbst einen Planwert in Prozent vor. Nur positive Überschüsse gehen in diese Rücklage ein. Hinzu kommt der positive USt.-Saldo nach Belegdatum. Ein möglicher Vorsteuerüberhang wird separat ausgewiesen. Eingangsrechnungen sind nach Aufwandskonto gruppiert. Noch zu erwartende Nettoerlöse und Ausgaben lassen sich pro Szenario mit je einem Steuersatz ergänzen. Ein Szenario von 200 € Umsatz zu 19 % und 100 € Aufwand zu 7 % ergibt ohne weitere Belege 31 € USt.-Saldo und bei 20 % Gewinnrücklage insgesamt 51 €. Im Journal entstehen dadurch keine Buchungen. Die Rechnung berücksichtigt keine individuellen Steuermerkmale, Vorauszahlungen, Abzugsbeschränkungen oder Ist-Versteuerung.
+
+Die Neobox kann auf ausdrückliche Auswahl die Reihenfolge der anstehenden Aufgaben bestimmen. Sie erhält ausschließlich vorgegebene Aufgabenbezeichnungen. Zahlen und Buchungen erzeugt die Anwendung lokal. Die [MCP-Werkzeuge](../apps/mcp-server/README.md) verwenden dieselbe Finanzbibliothek und benötigen für Berichte das eigene Recht `finance:summary`.
+
 ## Erste Rechnung mit Testdaten
 
 1. Eine Rechnung für „Musterfalter GmbH, zwei Stunden Wartung zu je 80 Euro netto, 19 Prozent Umsatzsteuer“ diktieren oder von Hand erfassen. Vor dem Speichern müssen netto 160,00 €, Steuer 30,40 € und brutto 190,40 € erscheinen.
@@ -15,13 +34,13 @@ Datum;Betrag;Name;Verwendungszweck
 03.02.2027;190,40;Musterfalter GmbH;DEMO-NEO-1
 ```
 
-Der Import überspringt identische Zeilen. Nur vollständige Beträge in EUR mit passender Zahlungsrichtung kommen infrage. Rechnungsnummer und Name sortieren die Treffer. Erst **Zahlung bestätigen** schließt einen Posten. Negative Zahlungen gehören zu Eingangsbelegen. Teilzahlungen und Sammelzahlungen erfordern eine gesonderte Prüfung.
+Der Import überspringt identische Zeilen. Nur EUR-Beträge mit passender Zahlungsrichtung kommen infrage. Für im Finanzbüro gebuchte Belege sind auch Teilzahlungen möglich. Rechnungsnummer und Name sortieren die Treffer. Erst die bestätigte vollständige Zahlung schließt einen Posten. Negative Zahlungen gehören zu Eingangsbelegen. Für Teilzahlungen und Erstattungen gibt es [eigene Prüfungen](p2-accounting.md). Sammelzahlungen müssen separat geklärt werden.
 
 ## Was wird geprüft?
 
-- **Eingang** liest reguläre Rechnungen (Typ 380) in UBL oder CII sowie einen direkt eingebetteten XML-Anhang in einem ZUGFeRD-PDF. Unterstützt sind EUR, ein Steuersatz pro Beleg (0, 7 oder 19 Prozent) und ein Zahlbetrag in Höhe des Bruttobetrags. Die App prüft unter anderem Summen, Pflichtfelder, IBAN-Prüfziffern, geänderte Bankverbindungen und Dubletten. Hinweise müssen ausdrücklich bestätigt werden. Eine geänderte IBAN immer über einen unabhängigen Kontakt prüfen.
+- **Eingang** liest reguläre Rechnungen (Typ 380) in UBL oder CII sowie einen direkt eingebetteten XML-Anhang in einem ZUGFeRD-PDF. Unterstützt sind EUR, Steuergruppen zu 0, 7 und 19 Prozent und ein Zahlbetrag in Höhe des Bruttobetrags. Die App prüft unter anderem Summen, Pflichtfelder, IBAN-Prüfziffern, geänderte Bankverbindungen und Dubletten. Hinweise müssen ausdrücklich bestätigt werden. Eine geänderte IBAN immer über einen unabhängigen Kontakt prüfen.
 - Dateien sind auf 8 MiB begrenzt, XML auf 2 MB. Für Fotos und normale PDFs gibt es die manuelle Erfassung oder die optionale Erkennung über die Neobox. Die Bildanalyse unterstützt JPEG, PNG und bis zu fünf PDF-Seiten. Bei Abweichungen zwischen Sichtbeleg und XML vor der Buchung Rücksprache halten. Die Eingangsprüfung ersetzt keine vollständige Schema- und Schematron-Validierung.
-- **Archiv** prüft die SHA-256-Kette der Ereignisse und auf Anforderung die gespeicherten Dateien. Offene Freigaben lassen sich mit Begründung stornieren. Bei einer Ausgangsrechnung entsteht auf Wunsch ein verknüpfter Korrekturentwurf. Das Original bleibt erhalten. Bereits bezahlte Rechnungen brauchen eine gesonderte Rückabwicklung.
+- **Archiv** prüft die SHA-256-Kette der Ereignisse und auf Anforderung die gespeicherten Dateien. Offene Freigaben lassen sich mit Begründung stornieren. Bei einer Ausgangsrechnung entsteht auf Wunsch ein verknüpfter Korrekturentwurf. Das Original bleibt erhalten. Bei einer kaufmännischen Gutschrift für eine bereits bezahlte Rechnung wird die ausstehende Erstattung separat zugeordnet.
 - Das angezeigte Aufbewahrungsdatum zählt acht Jahre ab dem späteren Jahresende von Beleg und Erfassung. Es gibt keine automatische Löschung. Profil und Sicherungen zugriffsgeschützt und verschlüsselt aufbewahren. Regelmäßig im geschlossenen Zustand sichern und die Wiederherstellung testen. Eine lokal gespeicherte Prüfsumme schützt nicht vor dem vollständigen Austausch der Datenbank. Aufbewahrungsfristen und Verfahrensdokumentation mit der Kanzlei klären.
 - **DATEV** erzeugt pro Monat einen EXTF-Buchungsstapel in EUR für SKR03 mit vierstelligen Sachkonten und Sammelkonten für Debitoren und Kreditoren. Grundlage sind freigegebene Belege und Stornos nach Beleg- bzw. Stornodatum. Bankbewegungen werden nicht doppelt gebucht. Beraternummer, Mandant, Konten, Steuerschlüssel und Steuerbefreiungen mit der Kanzlei prüfen. Vor dem ersten produktiven Import in einem Testmandanten abstimmen. Ein wiederholter Export umfasst den ganzen Monat.
 

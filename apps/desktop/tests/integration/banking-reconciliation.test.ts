@@ -130,7 +130,17 @@ function context() {
   const prisma = {
     invoice,
     bankTransaction,
-    $transaction: vi.fn(async (run) => run({ invoice, bankTransaction })),
+    $transaction: vi.fn(async (run) =>
+      run({
+        invoice,
+        bankTransaction,
+        $executeRaw: vi.fn(),
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ value: '' }]),
+      })
+    ),
   };
   return {
     ctx: { prisma, bankingService } as unknown as handlers.BankingIpcContext,

@@ -1,3 +1,4 @@
+import type { Rate } from './model';
 import { SaxesParser } from 'saxes';
 import { inflateSync } from 'node:zlib';
 import {
@@ -9,9 +10,23 @@ import {
   PDFRawStream,
   PDFString,
 } from 'pdf-lib';
-import { category, cents, fields, FinanceError, requireThat, type Fields } from './model';
+import {
+  category,
+  consistentTax,
+  cents,
+  fields,
+  FinanceError,
+  requireThat,
+  type Fields,
+} from './model';
 
-export type Extraction = { buyer?: string; fields: Fields; items: string[]; notes: string[] };
+export type Extraction = {
+  lineRates?: Rate[];
+  buyer?: string;
+  fields: Fields;
+  items: string[];
+  notes: string[];
+};
 const UBL = 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2';
 const CII = 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100';
 const unsafe = 'XML nicht unterstützt oder beschädigt.';
@@ -128,14 +143,51 @@ export function readXml(data: Buffer): Extraction {
     settlement + 'ApplicableTradeTax/RateApplicablePercent'
   );
   requireThat(
-    rates.length > 0 && rates.every((x) => Number(x) === Number(rates[0])),
-    'Nur ein Steuersatz pro Beleg wird unterstützt.'
+    rates.length > 0 && rates.length <= 3 && rates.every((r) => /^(?:0|7|19)(?:\.0+)?$/.test(r)),
+    'Ungültige Umsatzsteuersätze.'
   );
+  const bases = all(
+    'TaxTotal/TaxSubtotal/TaxableAmount',
+    settlement + 'ApplicableTradeTax/BasisAmount'
+  );
+  const taxes = all(
+    'TaxTotal/TaxSubtotal/TaxAmount',
+    settlement + 'ApplicableTradeTax/CalculatedAmount'
+  );
+  if (rates.length > 1)
+    requireThat(
+      bases.length === rates.length && taxes.length === rates.length,
+      'Steuergruppen fehlen oder sind unvollständig.'
+    );
+  const breakdown =
+    rates.length > 1
+      ? rates.map((rate, i) => {
+          const net = decimal(bases[i]);
+          const tax = decimal(taxes[i]);
+          return { rate: Number(rate), net, tax, gross: (cents(net) + cents(tax)) / 100 };
+        })
+      : undefined;
   requireThat(
     items.length > 0 && items.length === amounts.length && items.length <= 500,
     'Positionen fehlen oder sind unvollständig.'
   );
+  const percentages = all(
+    'InvoiceLine/Item/ClassifiedTaxCategory/Percent',
+    trade +
+      'IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent'
+  );
+  if (percentages.length)
+    requireThat(
+      percentages.length === items.length &&
+        percentages.every(
+          (value) =>
+            /^(?:0|7|19)(?:\.0+)?$/.test(value) &&
+            rates.some((rate) => Number(rate) === Number(value))
+        ),
+      'Steuersätze der Positionen stimmen nicht mit den Steuergruppen überein.'
+    );
   const notes: string[] = [];
+  if (breakdown && !percentages.length) notes.push('Steuersatz je Position am Original prüfen.');
   if (!buyer) notes.push('Name des Rechnungsempfängers fehlt.');
   if (
     !all(
@@ -184,12 +236,19 @@ export function readXml(data: Buffer): Extraction {
     tax,
     gross,
     rate: Number(rates[0]),
+    ...(breakdown ? { breakdown } : {}),
     description,
     account: category(description),
   });
   requireThat(dataFields.success, 'Felder oder Steuersatz nicht unterstützt.');
+  if (breakdown)
+    requireThat(
+      consistentTax(dataFields.data),
+      'Steuergruppen stimmen nicht mit den Summen überein.'
+    );
   return {
     buyer,
+    ...(percentages.length ? { lineRates: percentages.map((r) => Number(r) as Rate) } : {}),
     fields: dataFields.data,
     items: items.map((s, i) => s + ' · ' + decimal(amounts[i]).toFixed(2) + ' EUR'),
     notes,

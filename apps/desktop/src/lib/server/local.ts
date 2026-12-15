@@ -16,3 +16,11 @@ export function localOperator(req: NextApiRequest): boolean {
       : process.env.NODE_ENV !== 'development')
   );
 }
+
+/**
+ * Shared legacy integrations belong to the initial desktop profile only.
+ * @returns Whether legacy integrations may be used.
+ */
+export function defaultProfile(): boolean {
+  return (process.env.VOICEINVOICE_PROFILE_ID ?? 'default') === 'default';
+}

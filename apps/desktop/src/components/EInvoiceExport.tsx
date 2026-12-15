@@ -12,6 +12,7 @@ interface SavedInvoice {
   netAmount: number;
   grossAmount: number;
   taxRate: number;
+  lineRates?: number[];
   taxAmount: number;
   currency: string;
   status: string;
@@ -136,6 +137,7 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
         total: invoice.grossAmount,
         taxAmount: invoice.taxAmount,
         taxRate: invoice.taxRate,
+        lineRates: invoice.lineRates,
       });
       const pdf = form.get('format') === 'zugferd';
       let blob: Blob;
@@ -180,7 +182,10 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
   }
   const supported =
     ['DRAFT', 'ENTWURF', 'SENT', 'PENDING', 'OVERDUE'].includes(invoice.status) &&
-    [7, 19].includes(invoice.taxRate) &&
+    ([7, 19].includes(invoice.taxRate) ||
+      (invoice.taxRate === -1 &&
+        invoice.lineRates?.length === invoice.items.length &&
+        invoice.lineRates.every((r) => r === 7 || r === 19))) &&
     invoice.currency === 'EUR' &&
     (!customer.country || customer.country === 'DE') &&
     invoice.items.length > 0;
@@ -190,7 +195,7 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
         E-Rechnung exportieren · XRechnung und ZUGFeRD
       </summary>
       <p className="my-4 text-muted-foreground">
-        Für offene deutsche EUR-Rechnungen mit einheitlich 7 oder 19 % Umsatzsteuer und
+        Für offene deutsche EUR-Rechnungen mit 7 oder 19 % Umsatzsteuer je Position und
         SEPA-Überweisung.{' '}
         {issued
           ? 'Der Export wird im lokalen Archiv abgelegt.'
@@ -226,7 +231,8 @@ export function EInvoiceExport({ invoice }: { invoice: SavedInvoice }): React.Re
             {invoice.items.map((item, i) => (
               <label key={i} className="grid gap-2 sm:grid-cols-2 items-center">
                 <span>
-                  {i + 1}. {item.description} · {item.quantity}
+                  {i + 1}. {item.description} · {item.quantity} ·{' '}
+                  {invoice.lineRates?.[i] ?? invoice.taxRate} %
                 </span>
                 <select name={'unit' + i} className={inputClass} required defaultValue="">
                   <option value="">Einheit wählen</option>

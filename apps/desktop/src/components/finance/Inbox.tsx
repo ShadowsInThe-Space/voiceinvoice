@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
-import { inspect, eur, type Doc, type Fields, type Command } from '@/lib/finance/model';
+import {
+  inspect,
+  eur,
+  cents,
+  vatGroups,
+  type Rate,
+  type Doc,
+  type Fields,
+  type Command,
+} from '@/lib/finance/model';
 import { btn, encode, grid, Input, panel, primary, Rates, small, type Props } from './common';
+import { TaxLines } from './Adjustments';
 import { FileUp } from 'lucide-react';
 
 async function images(file: File): Promise<string[]> {
@@ -43,12 +53,35 @@ async function images(file: File): Promise<string[]> {
 function Review({ s, run, doc }: { doc: Doc } & Props): React.ReactElement {
   const [f, set] = useState(doc.fields);
   const [accept, setAccept] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [bases, setBases] = useState<Record<Rate, number>>({ 19: 0, 7: 0, 0: 0 });
+  const rates = ([19, 7, 0] as const).filter((rate) => bases[rate] > 0);
+
   const { errors, warnings } = inspect(f, s.docs, doc.id);
+  if (manual && rates.length < 2) errors.push('Mindestens zwei Nettoanteile angeben.');
   const tips = [...doc.notes, ...warnings];
   const change = (value: Partial<Fields>): void => {
     set({ ...f, ...value });
     setAccept(false);
   };
+  function split(rate: Rate, value: number): void {
+    const next = { ...bases, [rate]: value };
+    setBases(next);
+    const selected = ([19, 7, 0] as const).filter((r) => next[r] > 0);
+    const breakdown = vatGroups(
+      selected.map((r) => ({ total: next[r] })),
+      selected
+    );
+    const net = breakdown.reduce((n, g) => n + cents(g.net), 0);
+    const tax = breakdown.reduce((n, g) => n + cents(g.tax), 0);
+    change({
+      breakdown,
+      rate: selected[0] ?? 19,
+      net: net / 100,
+      tax: tax / 100,
+      gross: (net + tax) / 100,
+    });
+  }
   return (
     <form
       className={panel}
@@ -103,6 +136,7 @@ function Review({ s, run, doc }: { doc: Doc } & Props): React.ReactElement {
             key={key}
             label={label}
             type="number"
+            readOnly={manual || !!f.breakdown}
             step="0.01"
             min="0"
             required
@@ -110,8 +144,48 @@ function Review({ s, run, doc }: { doc: Doc } & Props): React.ReactElement {
             onChange={(e) => change({ [key]: Number(e.target.value) })}
           />
         ))}
-        <Rates rate={f.rate} set={(rate) => change({ rate })} />
+        {manual || f.breakdown ? (
+          <TaxLines groups={f.breakdown ?? []} />
+        ) : (
+          <Rates rate={f.rate} set={(rate) => change({ rate })} />
+        )}
       </div>
+      {!doc.fields.breakdown && (
+        <label className="block">
+          <input
+            type="checkbox"
+            checked={manual}
+            onChange={(e) => {
+              setManual(e.target.checked);
+              if (e.target.checked) split(19, bases[19]);
+              else
+                change({
+                  breakdown: undefined,
+                  net: doc.fields.net,
+                  tax: doc.fields.tax,
+                  gross: doc.fields.gross,
+                  rate: doc.fields.rate,
+                });
+            }}
+          />{' '}
+          Mehrere Steuersätze erfassen
+        </label>
+      )}
+      {manual && (
+        <div className={grid}>
+          {([19, 7, 0] as const).map((rate) => (
+            <Input
+              key={rate}
+              label={'Nettoanteil ' + rate + ' %'}
+              type="number"
+              min={0}
+              step="0.01"
+              value={bases[rate] || ''}
+              onChange={(e) => split(rate, Number(e.target.value))}
+            />
+          ))}
+        </div>
+      )}
       {errors.map((x) => (
         <p key={x} className="text-destructive font-medium">
           {x}

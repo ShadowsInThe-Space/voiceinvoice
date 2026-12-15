@@ -40,7 +40,15 @@ export async function transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
 export async function load(): Promise<State> {
   return transaction(snapshot);
 }
-async function importFile(c: Extract<Command, { type: 'import' }>): Promise<string> {
+/**
+ * Parse an untrusted file before opening the journal transaction. Mail import
+ * can skip invalid payloads while retaining its checkpoint on storage failure.
+ * @param c - Receipt content and optional explicit vision request.
+ * @returns Parsed draft values and the original bytes.
+ */
+export async function prepareReceipt(
+  c: Extract<Command, { type: 'import' }>
+): Promise<{ bytes: Buffer; data: Extraction }> {
   const bytes = binary(c.file, c.format);
   const xml = c.format === 'xml' ? bytes : c.format === 'pdf' ? await attachment(bytes) : undefined;
   let data: Extraction;
@@ -78,7 +86,7 @@ async function importFile(c: Extract<Command, { type: 'import' }>): Promise<stri
     const parsed = fields.omit({ account: true }).strip().parse(input);
     data = { fields: { ...parsed, account: category(parsed.description) }, items: [], notes };
   }
-  return transaction(async (tx) => receive(tx, await snapshot(tx), data, bytes, c.format));
+  return { bytes, data };
 }
 export type ResponseData = {
   message?: string;
@@ -99,7 +107,7 @@ export async function execute(c: Command): Promise<ResponseData> {
     const bytes = binary(c.file, c.format);
     const xml = c.format === 'pdf' ? await attachment(bytes) : bytes;
     requireThat(xml, 'Eingebettete Rechnung fehlt.');
-    const { fields: f, buyer, items } = readXml(xml);
+    const { fields: f, buyer, items, lineRates } = readXml(xml);
     const digest = hash(bytes);
     await transaction(async (tx) => {
       const doc = (await readDocs(tx)).docs.find((d) => d.id === c.id);
@@ -109,7 +117,10 @@ export async function execute(c: Command): Promise<ResponseData> {
       );
       const stored = doc.fields;
       requireThat(
-        buyer === stored.party.trim() &&
+        JSON.stringify(f.breakdown) === JSON.stringify(stored.breakdown) &&
+          (!doc.lineRates || JSON.stringify(lineRates) === JSON.stringify(doc.lineRates)) &&
+          doc.kind !== 'credit' &&
+          buyer === stored.party.trim() &&
           items.length === doc.items.length &&
           items.every((line, i) => line === doc.items[i]) &&
           f.number === stored.number &&
@@ -134,7 +145,10 @@ export async function execute(c: Command): Promise<ResponseData> {
     return { message: 'Archiviert' };
   }
   if (c.type === 'import') {
-    const id = await importFile(c);
+    const { bytes, data } = await prepareReceipt(c);
+    const id = await transaction(async (tx) =>
+      receive(tx, await snapshot(tx), data, bytes, c.format)
+    );
     return { message: 'Original archiviert. Angaben prüfen.', state: await load(), selected: id };
   }
   if (c.type === 'agents' || c.type === 'monitor') {
@@ -203,7 +217,7 @@ export async function execute(c: Command): Promise<ResponseData> {
               net,
               tax,
               gross,
-              rate,
+              ...(doc.fields.breakdown ? { breakdown: doc.fields.breakdown } : { rate }),
               issue,
               due,
             }),

@@ -5,6 +5,8 @@ import {
   requireThat,
   today,
   openStatus,
+  cents,
+  outstanding,
   normalize,
   type Doc,
   type Entry,
@@ -148,7 +150,19 @@ export async function snapshot(tx: Tx): Promise<State> {
     include: { customer: { select: { name: true } }, items: { orderBy: { id: 'asc' } } },
     orderBy: { createdAt: 'desc' },
   });
+  const documents = new Map(docs.map((doc) => [doc.id, doc]));
+  const corrections = new Map(
+    docs.filter((d) => d.replacement && d.fields.breakdown).map((d) => [d.replacement, d.lineRates])
+  );
   const invoices = rows.map((r) => ({
+    ...(corrections.get(r.id)?.length === r.items.length
+      ? { lineRates: corrections.get(r.id)! }
+      : {}),
+    outstanding: documents.has(r.id)
+      ? outstanding(documents.get(r.id)!)
+      : openStatus(r.status)
+        ? r.total
+        : 0,
     id: r.id,
     customerId: r.customerId,
     party: r.customer.name,
@@ -176,12 +190,21 @@ export async function snapshot(tx: Tx): Promise<State> {
   const candidates = [
     ...invoices
       .filter((r) => openStatus(r.status))
-      .map((r) => ({ id: r.id, amount: r.total, number: r.number, party: r.party })),
+      .map((r) => ({
+        id: r.id,
+        allowPartial: documents.has(r.id),
+        amount: r.outstanding,
+        number: r.number,
+        party: r.party,
+      })),
     ...docs
-      .filter((d) => d.direction === 'in' && d.state === 'approved' && !d.paid)
+      .filter(
+        (d) => (d.direction === 'in' || d.kind === 'credit') && d.state === 'approved' && !d.paid
+      )
       .map((d) => ({
         id: d.id,
-        amount: -d.fields.gross,
+        allowPartial: true,
+        amount: (d.kind === 'credit' && d.direction === 'in' ? 1 : -1) * outstanding(d),
         number: d.fields.number,
         party: d.fields.party,
       })),
@@ -189,10 +212,18 @@ export async function snapshot(tx: Tx): Promise<State> {
   const bank = pending.map((r) => {
     const ref = normalize(r.purpose ?? '');
     const matches = candidates
-      .filter((c) => c.amount === r.amount)
+      .filter(
+        (c) =>
+          c.amount === r.amount ||
+          (c.allowPartial &&
+            Math.sign(c.amount) === Math.sign(r.amount) &&
+            !!r.amount &&
+            Math.abs(cents(c.amount)) > Math.abs(cents(r.amount)))
+      )
       .map((c) => ({
         id: c.id,
         rank:
+          4 * Number(c.amount === r.amount) +
           Number(normalize(c.party) === normalize(r.counterparty)) +
           2 * Number(normalize(c.number).length >= 3 && ref.includes(normalize(c.number))),
       }))

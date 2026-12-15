@@ -7,6 +7,8 @@
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { initialize, readDocs } from '@/lib/finance/journal';
+import { outstanding, type TaxGroup, type Rate } from '@/lib/finance/model';
 import { prisma } from '@/lib/server/prisma';
 
 interface InvoiceDetail {
@@ -16,6 +18,10 @@ interface InvoiceDetail {
   dueDate: string | null;
   netAmount: number;
   taxRate: number;
+  breakdown?: TaxGroup[];
+  lineRates?: Rate[];
+  outstanding?: number;
+  awaitingAdvance?: boolean;
   taxAmount: number;
   grossAmount: number;
   currency: string;
@@ -51,20 +57,32 @@ interface InvoiceDetailResponse {
 }
 
 /**
- *
- * @param req
- * @param res
+ * Show invoice detail or remove a draft without an active advance.
+ * @param req - Local request including the invoice ID.
+ * @param res - Stored details or a generic failure.
  */
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<InvoiceDetailResponse>
 ): Promise<void> {
   if (req.method === 'DELETE' && typeof req.query.id === 'string') {
-    const result = await prisma.invoice.updateMany({
-      where: { id: req.query.id, status: { in: ['ENTWURF', 'DRAFT'] }, deletedAt: null },
-      data: { deletedAt: new Date() },
-    });
-    res.status(result.count ? 200 : 409).json({ success: result.count === 1 });
+    const id = req.query.id;
+    try {
+      const removed = await prisma.$transaction(async (tx) => {
+        await initialize(tx);
+        const { docs } = await readDocs(tx);
+        if (docs.some((d) => d.kind === 'advance' && d.relatedId === id && d.state === 'approved'))
+          return false;
+        const result = await tx.invoice.updateMany({
+          where: { id, status: { in: ['ENTWURF', 'DRAFT'] }, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+        return result.count === 1;
+      });
+      res.status(removed ? 200 : 409).json({ success: removed });
+    } catch {
+      res.status(500).json({ success: false, error: 'Entwurf kann nicht gelöscht werden.' });
+    }
     return;
   }
   if (req.method !== 'GET') {
@@ -94,6 +112,14 @@ export default async function handler(
       return;
     }
 
+    const { docs } = await prisma.$transaction(async (tx) => {
+      await initialize(tx);
+      return readDocs(tx);
+    });
+    const doc = docs.find((d) => d.id === id);
+    const awaitingAdvance = docs.some(
+      (d) => d.kind === 'advance' && d.relatedId === id && d.state === 'approved' && !d.paid
+    );
     // Transform to match frontend format
     const transformedInvoice: InvoiceDetail = {
       id: invoice.id,
@@ -102,6 +128,10 @@ export default async function handler(
       dueDate: invoice.dueAt?.toISOString() || null,
       netAmount: invoice.subtotal,
       taxRate: invoice.taxRate,
+      ...(doc?.fields.breakdown ? { breakdown: doc.fields.breakdown } : {}),
+      ...(doc?.lineRates ? { lineRates: doc.lineRates } : {}),
+      ...(doc?.state === 'approved' ? { outstanding: outstanding(doc) } : {}),
+      ...(awaitingAdvance ? { awaitingAdvance } : {}),
       taxAmount: invoice.taxAmount,
       grossAmount: invoice.total,
       currency: invoice.currency,

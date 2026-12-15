@@ -36,7 +36,13 @@ export interface SyncStatusResult {
  * @param apiClient - Authenticated client for this tenant
  */
 export function initSyncService(tenantId: string, apiClient: SyncApiClient): void {
-  if (!tenantId.trim() || tenantId === 'default-tenant' || !apiClient) {
+  const profile = process.env.VOICEINVOICE_PROFILE_ID;
+  if (
+    !tenantId.trim() ||
+    tenantId === 'default-tenant' ||
+    !apiClient ||
+    (profile && profile !== 'default' && tenantId !== profile)
+  ) {
     throw new Error('Authenticated sync context required');
   }
   if (syncQueue) {

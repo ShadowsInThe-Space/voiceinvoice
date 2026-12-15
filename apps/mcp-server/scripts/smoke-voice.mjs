@@ -18,7 +18,7 @@ const transport = new StdioClientTransport({
     MCP_DATABASE_PATH: profile,
     MCP_TENANT: 'fixture',
     MCP_AGENT_ID: 'voice-test',
-    MCP_SCOPES: 'customers:lookup invoices:lookup invoices:draft',
+    MCP_SCOPES: 'finance:summary customers:lookup invoices:lookup invoices:draft',
   },
 });
 
@@ -43,6 +43,10 @@ try {
   });
   assert.equal(draft.requiresReview, true);
   assert.equal(draft.replayed, false);
+  const report = await call('finance_briefing', {});
+  assert.equal(report.drafts, 2);
+  assert.equal(report.openCount, 0);
+  assert.equal((await call('finance_tax_forecast', { period: 'year' })).reserve, '0.00');
   // Return only the new identifier. The parent holds the separate desktop API token.
   process.stdout.write(draft.id);
 } finally {

@@ -59,7 +59,7 @@ export function cii(invoice: ElectronicInvoice, profile: 'xrechnung' | 'zugferd'
  <ram:IssueDateTime>${date(invoice.issue)}</ram:IssueDateTime>
  </rsm:ExchangedDocument>
  <rsm:SupplyChainTradeTransaction>
- ${invoice.items.map((row, i) => line(row, i, taxRate)).join('\n')}
+ ${invoice.items.map((row, i) => line(row, i, invoice.lineRates?.[i] ?? taxRate)).join('\n')}
  <ram:ApplicableHeaderTradeAgreement>
  <ram:BuyerReference>${xml(invoice.reference)}</ram:BuyerReference>
  <ram:SellerTradeParty>${party(seller, seller)}</ram:SellerTradeParty>
@@ -71,10 +71,14 @@ export function cii(invoice: ElectronicInvoice, profile: 'xrechnung' | 'zugferd'
  <ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode>
  <ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${seller.iban}</ram:IBANID></ram:PayeePartyCreditorFinancialAccount>
  </ram:SpecifiedTradeSettlementPaymentMeans>
- <ram:ApplicableTradeTax>
- <ram:CalculatedAmount>${taxAmount.toFixed(2)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>
- <ram:BasisAmount>${subtotal.toFixed(2)}</ram:BasisAmount><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>${taxRate}</ram:RateApplicablePercent>
- </ram:ApplicableTradeTax>
+ ${(invoice.breakdown ?? [{ tax: taxAmount, rate: taxRate, net: subtotal }])
+   .map(
+     (group) => `<ram:ApplicableTradeTax>
+ <ram:CalculatedAmount>${group.tax.toFixed(2)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>
+ <ram:BasisAmount>${group.net.toFixed(2)}</ram:BasisAmount><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>${group.rate}</ram:RateApplicablePercent>
+ </ram:ApplicableTradeTax>`
+   )
+   .join('\n')}
  <ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime>${date(invoice.due)}</ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms>
  <ram:SpecifiedTradeSettlementHeaderMonetarySummation>
  <ram:LineTotalAmount>${subtotal.toFixed(2)}</ram:LineTotalAmount>

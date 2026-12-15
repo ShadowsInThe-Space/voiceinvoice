@@ -404,6 +404,14 @@ export async function confirmMatchHandler(
         throw new Error('Zuordnung nicht mehr möglich. Status, Betrag und Währung prüfen.');
       }
 
+      await initialize(prisma);
+      const doc = (await readDocs(prisma)).docs.find((d) => d.id === invoiceId);
+      if (doc) {
+        if (doc.paid || doc.state !== 'approved' || doc.credited || doc.payments?.length)
+          throw new Error('Restbetrag im Finanzbüro zuordnen.');
+        const paid = bookingDay(transaction.transactionDate);
+        await append(prisma, { ...doc, paid }, 'Zahlung zugeordnet', paid + ' · ' + transactionId);
+      }
       // Update transaction
       await prisma.bankTransaction.update({
         where: { id: transactionId, reconciled: false, deletedAt: null },
@@ -414,19 +422,6 @@ export async function confirmMatchHandler(
         },
       });
 
-      if (invoice.status === 'PENDING') {
-        await initialize(prisma);
-        const doc = (await readDocs(prisma)).docs.find((d) => d.id === invoiceId);
-        if (doc) {
-          const paid = bookingDay(transaction.transactionDate);
-          await append(
-            prisma,
-            { ...doc, paid },
-            'Zahlung zugeordnet',
-            paid + ' · ' + transactionId
-          );
-        }
-      }
       // Mark invoice as paid
       await prisma.invoice.update({
         where: { id: invoiceId, status: invoice.status, deletedAt: null },
