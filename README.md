@@ -1,21 +1,22 @@
-# 🎙️ VoiceInvoice
+# VoiceInvoice
 
-> Dictate an invoice, review its line items and save it locally. The desktop invoice flow supports self-hosted German speech recognition and invoice extraction.
+**Turn a spoken invoice into a draft you can review before saving.** VoiceInvoice is a desktop prototype for freelancers and small teams. It focuses on German-language dictation and keeps invoice storage in a local SQLite database.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: Production Beta](https://img.shields.io/badge/Status-Production%20Beta-success)](#status)
+## From voice to invoice
 
-Die Desktop-App erzeugt aus einer Aufnahme zunächst einen prüfbaren Entwurf. Erst die Bestätigung speichert die Rechnung und ihre Positionen in SQLite.
+1. Record a short description of the work, quantities and prices.
+2. Transcribe the recording and extract structured invoice fields and line items.
+3. Check and correct the draft before confirming it. Only confirmation saves the invoice and its line items in the desktop database.
 
-## Sprachverarbeitung konfigurieren
+The repository also includes [XRechnung and ZUGFeRD export](docs/e-rechnung.md) and an [MCP server](apps/mcp-server/README.md) for invoice calculations and validation. Access to a desktop profile and creation of drafts through MCP require explicit permissions. MCP does not issue or send invoices. The desktop's **Agenten** view shows configured services and manages supported agent permissions for the local profile.
 
-Der Desktop-Server liest die Variablen aus seiner Prozessumgebung. Für die Neobox in Frankfurt braucht er `NEOBOX_BASE_URL` (inklusive `/v1`), `NEOBOX_STT_MODEL` und `NEOBOX_TEXT_MODEL`. Die Modellnamen müssen zu den dort geladenen Modellen passen. Ein eigener Sprachserver kann über `NEOBOX_STT_BASE_URL` angebunden werden. Beispiele stehen in [.env.example](.env.example).
+## Local storage and configurable speech services
 
-- Standardmäßig verarbeitet die Neobox das Audio über `POST /v1/audio/transcriptions` und den Rechnungstext über `POST /v1/chat/completions`. Ein Fehler der lokalen Spracherkennung beendet die Anfrage. Eine neue Aufnahme lässt sich manuell starten.
-- `VOICE_STT_PROVIDER=chirp` wählt Google für die Spracherkennung aus. Dabei erhält der Frankfurter Recognizer die Aufnahme. Dafür werden `GOOGLE_CLOUD_PROJECT`, Application Default Credentials und ein verfügbarer Chirp-Recognizer benötigt.
-- `VOICE_VERTEX_GEMINI_MODEL` aktiviert optional Gemini als Ersatz für die **Textextraktion**. Vor der Übertragung an Vertex AI in `europe-west3` maskiert die App erkannte Kontaktdaten und lokal bekannte Kundennamen. Freitext kann weiterhin Personenbezug enthalten. Ohne brauchbare Modellantwort bleibt der Text als manuell bearbeitbare Position erhalten.
+Local storage does not mean all processing runs offline. For dictation and extraction, the desktop server can use a self-hosted OpenAI-compatible service. Configure the service URL (including `/v1`) and the speech and text models through the server environment. The `NEOBOX_*` variable names in [the environment template](.env.example) are configuration names, not a requirement to use a specific machine. Keep service credentials on the server.
 
-## Features
+Google speech recognition and Vertex AI text extraction are optional and configured separately. If you enable a remote speech provider, it receives the audio. The optional Vertex AI extraction masks recognised contact details and locally known customer names before sending text, but free text can still contain personal information. Use synthetic data for evaluation.
+
+## Finanzbüro
 
 Das [Finanzbüro](docs/finanzbuero.md) verbindet Belegeingang, Freigabe, Archiv, Bankabgleich und DATEV-Export. Unter **Briefing** zeigt es offene Posten, Fristen und Steuerszenarien. Kundenprofile und Verträge liefern Vorlagen für den Finanzdialog.
 
@@ -23,70 +24,36 @@ Das [Finanzbüro](docs/finanzbuero.md) verbindet Belegeingang, Freigabe, Archiv,
 - [Postfach und PSD2-Bankabruf](docs/p2-connectors.md) und [verschlüsseltes Kundenportal](docs/p2-portal.md)
 - [Mobile Offline-App](docs/p2-mobile.md) sowie [Mandanten und verschlüsselte Backups](docs/p2-profiles.md)
 
-- **[E-Rechnung](docs/e-rechnung.md)** — Gespeicherte Rechnungen lokal als XRechnung oder ZUGFeRD herunterladen.
-- **[Agenten-Kontrollzentrum](apps/mcp-server/README.md#agenten-kontrollzentrum)** — Zugriffe im Desktop-Profil einschränken, Entwürfe freigeben und neue Aufrufe sperren.
-- **[MCP für KI-Agenten](apps/mcp-server/README.md)** — Rechnungen lokal berechnen und prüfen. Zugriff auf das Desktop-Profil und das Anlegen von Entwürfen erfordern eine separate Freigabe.
-- **Voice-to-Invoice** — Rechnungen per Sprache erstellen (Neobox, optional regionale Google-Dienste)
-- **Datenschutz im Rechnungsablauf** — serverseitige Redaktion und getrennte Anbieterwahl für Audio und Text
-- **RAG-Chat** — Fragen zu eigenen Rechnungen und Dokumenten stellen
-- **Offline-First** — SQLite lokal. Ohne authentifizierten Mandanten bleibt der Desktop-Sync offline
-- **Workflow-Automatisierung** — Zahlungserinnerungen und Business-Logik via n8n; Telefon-Agent vorbereitet
-- **Lizenzierung** — Stripe-Integration mit automatischer Lizenzgenerierung
+## Development
 
-## Tech Stack
+The monorepo uses TypeScript, Electron, Next.js, React and pnpm. Prisma manages SQLite for the desktop; a separate Fastify proxy includes PostgreSQL and integration scaffolding.
 
-| Komponente | Technologie                                           |
-| ---------- | ----------------------------------------------------- |
-| Desktop    | Electron, Next.js, React, Tailwind, shadcn/ui         |
-| Backend    | Fastify, Node.js                                      |
-| KI         | Neobox, optional Chirp und regionales Vertex AI       |
-| Datenbank  | Prisma, SQLite (lokal), PostgreSQL (Cloud, mTLS-Sync) |
-| Workflow   | n8n, Stripe                                           |
+Use Node.js 22.12 or later in the Node 22 series for Electron development and pnpm 8.15.0. From the repository root:
 
-## Struktur
-
-```
-apps/
-├── desktop/           # Electron + Next.js Desktop-App
-├── mcp-server/        # Werkzeuge für KI-Agenten
-└── proxy-server/      # Fastify-Backend
-packages/
-├── agent-control/     # Rechte und Freigaben im lokalen Profil
-├── ai-orchestrator/   # Gemini + Chirp-3-Integration
-├── database/          # Prisma-Clients (SQLite + PostgreSQL)
-├── financial-engine/  # Dezimalberechnung für Desktop, Backend und MCP
-├── privacy-engine/    # Dual-Layer-Anonymisierung
-└── shared-types/      # Zod-Schemas + TypeScript-Typen
-```
-
-## Entwicklung
-
-Die Workspace-CI verwendet Node 22 und pnpm 8.15.0. Für die Entwicklung mit Electron und den Installer wird mindestens Node 22.12 benötigt. Der separate MCP-Workflow testet zusätzlich mit Node 20.20.2. Die Paketierung erzeugt eine leere SQLite-Datenbank aus dem Prisma-Schema. Die installierte App kopiert sie nur beim ersten Start ins Benutzerverzeichnis.
-
-Im Paket erzeugt Electron bei jedem Start einen zufälligen API-Schlüssel. Nur das App-Fenster erhält ihn über die Netzwerkebene für den lokalen API-Aufruf. Der separat gestartete Entwicklungsserver ist für lokale Tests vorgesehen. Er hat keine solche Anmeldung und darf nicht ins Netz freigegeben werden.
-
-```bash
+```sh
 pnpm install
 pnpm db:generate
 pnpm build --filter="./packages/*"
-# In apps/desktop/.env die lokale DATABASE_URL und die Neobox-Werte setzen.
+
+# Use a fresh local database for development.
+export DATABASE_URL="file:$(mktemp -d)/voiceinvoice-dev.db"
 pnpm --filter @voiceinvoice/desktop db:push
 pnpm --filter @voiceinvoice/desktop dev
-
-pnpm ci:validate            # Prisma, Lint, Typecheck, Tests mit Coverage, Build
-pnpm --filter @voiceinvoice/desktop build:electron   # Release-Build
 ```
 
-## Gemeinsamer Test für Desktop und MCP
+The development server binds to `127.0.0.1:3002`. Keep it local; it is not a public deployment. For live speech processing, set the model-service variables in the server environment before starting the app. To package Electron, use `pnpm --filter @voiceinvoice/desktop build:electron`.
 
-Nach `pnpm ci:validate` startet `python3 apps/desktop/scripts/e2e/smoke_voice_multipart.py --with-mcp` den gebauten Desktop-Server und zwei lokale KI-Testendpunkte. Der Test lädt eine synthetische Aufnahme hoch, bestätigt eine Rechnung über 190,40 € und liest sie über den echten MCP-Client. Der Client legt für denselben Kunden einen weiteren Entwurf über 80,00 € mit 0 % Umsatzsteuer an. Die Desktop-API prüft den Entwurf. Die temporäre SQLite-Datenbank wird danach gelöscht. Der MCP-Server erhält keinen Desktop-API-Schlüssel.
+## Tests and limits
 
-## Status
+```sh
+pnpm ci:validate
+python3 apps/desktop/scripts/e2e/smoke_voice_multipart.py --with-mcp
+```
 
-Der Sprachablauf lässt sich nach dem Build mit `python3 apps/desktop/scripts/e2e/smoke_voice_multipart.py` prüfen. Der Test benötigt Python 3.10+, curl und ffmpeg mit flite und libopus. Für den verpackten Linux-Desktop gibt es zusätzlich `python3 -B apps/desktop/scripts/e2e/smoke_voice_electron.py /pfad/zu/linux-unpacked/voiceinvoice-enterprise` mit Python Playwright. Beide verwenden synthetische Daten und lokale Testdienste.
+The [smoke test](apps/desktop/scripts/e2e/smoke_voice_multipart.py) exercises the built desktop API with synthetic speech, local model fixtures and a temporary SQLite database. With `--with-mcp` it also checks the desktop-to-MCP and MCP-to-desktop draft flow. It requires Python 3.10+, curl and FFmpeg with Flite and libopus. A separate [packaged Linux smoke test](apps/desktop/scripts/e2e/smoke_voice_electron.py) uses a synthetic microphone.
 
-Der Desktop-IPC-Sync bleibt bis zur Anbindung einer authentifizierten Sitzung inaktiv. Die Speicherung verschlüsselter Dokumente im Proxy ist derzeit flüchtig. Der autonome Telefon-Agent ist nicht aktiviert. Die Serverrouten für Dokumente und Workflows benötigen für eine Weiterleitung explizite HTTPS-Webhooks aus der Prozessumgebung (siehe `.env.example`).
+VoiceInvoice is a prototype, not a production accounting service. Desktop sync stays inactive without an authenticated session. Proxy document storage is currently temporary, and the autonomous phone agent is not enabled. Review invoice fields and tax information before issuing anything.
 
-## Lizenz
+## License
 
-[MIT](LICENSE) — Shadows-In-The-Space
+[MIT](LICENSE).
