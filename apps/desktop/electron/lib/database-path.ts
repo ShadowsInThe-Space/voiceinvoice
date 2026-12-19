@@ -19,7 +19,7 @@ const DB_FILENAME = 'voiceinvoice.db';
 /**
  * Whether we're in development mode.
  */
-const isDev = process.env.NODE_ENV === 'development';
+const isDev = !app.isPackaged && process.env.NODE_ENV === 'development';
 
 /**
  * Gets the correct database directory path.
@@ -64,7 +64,7 @@ export function getDatabaseUrl(): string {
  *
  * @returns {string | null} The seed database path, or null if not found
  */
-function getSeedDatabasePath(): string | null {
+export function getSeedDatabasePath(): string | null {
   if (isDev) {
     return null;
   }

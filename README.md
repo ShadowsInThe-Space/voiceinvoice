@@ -16,6 +16,14 @@ Local storage does not mean all processing runs offline. For dictation and extra
 
 Google speech recognition and Vertex AI text extraction are optional and configured separately. If you enable a remote speech provider, it receives the audio. The optional Vertex AI extraction masks recognised contact details and locally known customer names before sending text, but free text can still contain personal information. Use synthetic data for evaluation.
 
+## Finanzbüro
+
+Das [Finanzbüro](docs/finanzbuero.md) verbindet Belegeingang, Freigabe, Archiv, Bankabgleich und DATEV-Export. Unter **Briefing** zeigt es offene Posten, Fristen und Steuerszenarien. Kundenprofile und Verträge liefern Vorlagen für den Finanzdialog.
+
+- [Angebote und Projektzeiten](docs/p2-offers.md) sowie [Teilzahlungen, Gutschriften und Abschläge](docs/p2-accounting.md)
+- [Postfach und PSD2-Bankabruf](docs/p2-connectors.md) und [verschlüsseltes Kundenportal](docs/p2-portal.md)
+- [Mobile Offline-App](docs/p2-mobile.md) sowie [Mandanten und verschlüsselte Backups](docs/p2-profiles.md)
+
 ## Development
 
 The monorepo uses TypeScript, Electron, Next.js, React and pnpm. Prisma manages SQLite for the desktop; a separate Fastify proxy includes PostgreSQL and integration scaffolding.

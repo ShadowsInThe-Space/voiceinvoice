@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { priceInvoice } from '@voiceinvoice/financial-engine';
+import { vatGroups, cents, type TaxGroup } from '../../finance/model';
 import { hasConsistentAmounts } from '../../pipeline/invoice-amounts';
 
 const text = z
@@ -46,14 +48,20 @@ const schema = z.object({
   subtotal: z.number(),
   taxAmount: z.number(),
   total: z.number().positive(),
-  taxRate: z.union([z.literal(7), z.literal(19)]),
+  taxRate: z.union([z.literal(7), z.literal(19), z.literal(-1)]),
+  lineRates: z
+    .array(z.union([z.literal(7), z.literal(19)]))
+    .min(1)
+    .max(200)
+    .optional(),
 });
-export type ElectronicInvoice = z.infer<typeof schema>;
+export type ElectronicInvoice = z.infer<typeof schema> & { breakdown?: TaxGroup[] };
 
 const hints: Record<string, string> = {
   'seller.vat': 'USt-IdNr. mit Prüfziffer',
   'seller.iban': 'Deutsche IBAN mit Prüfziffer',
-  taxRate: 'Einheitlicher Steuersatz von 7 oder 19 %',
+  taxRate: 'Steuersatz von 7 oder 19 % je Position',
+  lineRates: 'Steuersätze der Positionen',
   items: 'Positionen, Mengen und Centpreise',
   total: 'Positiver Rechnungsbetrag',
   delivery: 'Leistungsdatum',
@@ -83,6 +91,27 @@ export function prepareInvoice(data: unknown): ElectronicInvoice {
   }
   const invoice = result.data;
   if (invoice.due < invoice.issue) throw new Error('Fälligkeit liegt vor dem Rechnungsdatum.');
+  if (invoice.taxRate === -1) {
+    const rates = invoice.lineRates;
+    if (!rates || new Set(rates).size !== 2) throw new Error('Zwei Steuersätze erwartet.');
+    const { items, subtotal } = priceInvoice(invoice.items, 0);
+    const breakdown = vatGroups(items, rates);
+    const tax = breakdown.reduce((sum, g) => sum + cents(g.tax), 0);
+    if (
+      !items.every((item, i) => item.total === invoice.items[i].total) ||
+      subtotal !== invoice.subtotal ||
+      invoice.taxAmount !== tax / 100 ||
+      invoice.total !== (cents(subtotal) + tax) / 100
+    )
+      throw new Error('Steuergruppen stimmen nicht mit den gespeicherten Beträgen überein.');
+    return { ...invoice, breakdown };
+  }
+  if (
+    invoice.lineRates &&
+    (invoice.lineRates.length !== invoice.items.length ||
+      invoice.lineRates.some((r) => r !== invoice.taxRate))
+  )
+    throw new Error('Steuersätze der Positionen prüfen.');
   if (!hasConsistentAmounts(invoice))
     throw new Error('Positionen und gespeicherte Beträge stimmen nicht überein.');
   return invoice;

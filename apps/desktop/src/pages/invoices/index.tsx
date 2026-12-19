@@ -128,66 +128,13 @@ function parseInvoiceStatus(value: string): InvoiceStatus | null {
 }
 
 /**
- * Mock-Rechnungen fuer die Demo (Fallback, wenn die API nicht verfuegbar ist).
- */
-const MOCK_INVOICES: Invoice[] = [
-  {
-    id: 'inv-1',
-    invoiceNumber: 'RE-2025-001',
-    date: new Date('2025-01-20'),
-    dueDate: new Date('2025-02-20'),
-    netAmount: 1000,
-    taxRate: 19,
-    taxAmount: 190,
-    grossAmount: 1190,
-    currency: 'EUR',
-    status: 'PAID',
-    description: 'Beratungsleistungen',
-    customerId: 'c1',
-    createdAt: new Date('2025-01-20'),
-    updatedAt: new Date('2025-01-20'),
-  },
-  {
-    id: 'inv-2',
-    invoiceNumber: 'RE-2025-002',
-    date: new Date('2025-01-22'),
-    dueDate: new Date('2025-02-22'),
-    netAmount: 2000,
-    taxRate: 19,
-    taxAmount: 380,
-    grossAmount: 2380,
-    currency: 'EUR',
-    status: 'PENDING',
-    description: 'Softwareentwicklung',
-    customerId: 'c2',
-    createdAt: new Date('2025-01-22'),
-    updatedAt: new Date('2025-01-22'),
-  },
-  {
-    id: 'inv-3',
-    invoiceNumber: 'RE-2025-003',
-    date: new Date('2025-01-10'),
-    dueDate: new Date('2025-01-25'),
-    netAmount: 500,
-    taxRate: 19,
-    taxAmount: 95,
-    grossAmount: 595,
-    currency: 'EUR',
-    status: 'OVERDUE',
-    description: 'Wartung',
-    customerId: 'c1',
-    createdAt: new Date('2025-01-10'),
-    updatedAt: new Date('2025-01-10'),
-  },
-];
-
-/**
  * React Page fuer die Rechnungsuebersicht.
  *
  * @returns {React.ReactElement} Die gerenderte Seite.
  */
 export default function InvoicesPage(): React.ReactElement {
   const router = useRouter();
+  const [loadError, setLoadError] = useState(false);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -208,7 +155,8 @@ export default function InvoicesPage(): React.ReactElement {
         const rawData: unknown = await response.json();
         if (!isInvoiceListResponseApi(rawData)) {
           // Fallback, wenn das Payload-Format nicht passt
-          setInvoices(MOCK_INVOICES);
+          setInvoices([]);
+          setLoadError(true);
           return;
         }
 
@@ -240,13 +188,14 @@ export default function InvoicesPage(): React.ReactElement {
           });
           setInvoices(transformedInvoices);
         } else {
-          // Fallback to mock data if API fails
-          setInvoices(MOCK_INVOICES);
+          setInvoices([]);
+          setLoadError(true);
         }
       } catch (error) {
         console.error('Failed to fetch invoices:', error);
-        // Fallback to mock data on error
-        setInvoices(MOCK_INVOICES);
+
+        setInvoices([]);
+        setLoadError(true);
       } finally {
         setIsLoading(false);
       }
@@ -263,16 +212,6 @@ export default function InvoicesPage(): React.ReactElement {
    */
   const handleSelect = (invoice: Invoice): void => {
     router.push(`/invoices/${invoice.id}`);
-  };
-
-  /**
-   * Loescht eine Rechnung aus der Liste (nur im UI-State).
-   *
-   * @param {string} id - Die ID der zu loeschenden Rechnung.
-   * @returns {void} Es wird kein Wert zurueckgegeben.
-   */
-  const handleDelete = (id: string): void => {
-    setInvoices((prev) => prev.filter((inv) => inv.id !== id));
   };
 
   /**
@@ -311,7 +250,10 @@ export default function InvoicesPage(): React.ReactElement {
 
       {/* Invoice List */}
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow">
-        <InvoiceList invoices={invoices} onSelect={handleSelect} onDelete={handleDelete} />
+        <>
+          <p role="alert">{loadError ? 'Rechnungen konnten nicht geladen werden.' : ''}</p>
+          <InvoiceList invoices={invoices} onSelect={handleSelect} />
+        </>
       </div>
     </div>
   );

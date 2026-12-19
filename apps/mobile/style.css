@@ -1,0 +1,142 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #123532;
+  background: #edf2eb;
+  --green: #123532;
+  --soft: #506460;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  max-width: 35rem;
+  padding: max(1.25rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0 0.35rem 1.4rem;
+}
+header img {
+  border-radius: 0.7rem;
+}
+#offline,
+.eyebrow {
+  color: #356859;
+  font-size: 0.81rem;
+  font-weight: 650;
+}
+#offline {
+  margin-left: auto;
+}
+.eyebrow {
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-top: 0;
+}
+main {
+  background: white;
+  border-radius: 1.55rem;
+  padding: clamp(1rem, 6vw, 2rem);
+  box-shadow: 0 0.5rem 1.7rem #083a2410;
+}
+h1 {
+  letter-spacing: -0.04em;
+  font-size: clamp(1.75rem, 8vw, 2.4rem);
+  line-height: 1.12;
+  margin: 0.6rem 0 1rem;
+}
+h2 {
+  font-size: 1.03rem;
+  margin-top: 2rem;
+}
+p,
+small {
+  color: var(--soft);
+  line-height: 1.5;
+}
+small {
+  display: block;
+  margin-top: 0.5rem;
+}
+button,
+a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-height: 3.75rem;
+  width: 100%;
+  margin-top: 1.6rem;
+  padding: 0.7rem;
+  border-radius: 1rem;
+  font: inherit;
+  font-weight: 650;
+  color: white;
+  background: var(--green);
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+}
+button:disabled {
+  opacity: 0.55;
+}
+.secondary {
+  background: #ddf0e2;
+  color: var(--green);
+}
+.link {
+  min-height: 2.8rem;
+  margin-top: 0.55rem;
+  color: var(--green);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+:focus-visible {
+  outline: 3px solid #b77900;
+  outline-offset: 3px;
+}
+#elapsed {
+  font-size: 2rem;
+  color: #91221c;
+  font-variant-numeric: tabular-nums;
+}
+#stop {
+  background: #a9271a;
+}
+#image,
+audio {
+  width: 100%;
+  max-height: 42vh;
+  object-fit: contain;
+}
+output {
+  display: block;
+  background: #edf2eb;
+  border-radius: 0.75rem;
+  padding: 0.85rem;
+  font: 600 clamp(1.03rem, 5vw, 1.3rem)/1.6 monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  text-align: center;
+  user-select: all;
+}
+#error {
+  color: #932917;
+  font-weight: 600;
+}
+footer {
+  padding: 1.4rem 0.5rem;
+  font-size: 0.9rem;
+}
+summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.5rem 0;
+}
+[hidden] {
+  display: none !important;
+}

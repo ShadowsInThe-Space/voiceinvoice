@@ -1,3 +1,4 @@
+import { defaultProfile } from './local';
 import { AgentControl } from '@voiceinvoice/agent-control';
 import { prisma } from './prisma';
 
@@ -32,6 +33,7 @@ export function providers(): {
         ? 'Google Frankfurt · ' + model(env.VOICE_VERTEX_GEMINI_MODEL)
         : null,
     search:
+      defaultProfile() &&
       env.NEOBOX_EMBEDDING_MODEL &&
       (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL) &&
       (env.SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY)

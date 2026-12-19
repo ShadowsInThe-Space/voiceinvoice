@@ -7,6 +7,7 @@
  */
 
 import { dialog } from 'electron';
+import { append, bookingDay, initialize, readDocs } from '../../src/lib/finance/journal';
 import { PrismaClient } from '../../src/generated/prisma';
 import { BankingService, CONFIDENCE_THRESHOLDS } from '../../src/lib/banking/banking-service';
 
@@ -68,7 +69,8 @@ interface InvoiceForMatching {
 async function getUnpaidInvoicesForMatching(prisma: PrismaClient): Promise<InvoiceForMatching[]> {
   const invoices = await prisma.invoice.findMany({
     where: {
-      status: { in: ['SENT', 'OVERDUE'] },
+      status: { in: ['SENT', 'OVERDUE', 'PENDING'] },
+      currency: 'EUR',
       deletedAt: null,
     },
     include: {
@@ -170,6 +172,8 @@ export async function importCsvHandler(
             transactionDate: tx.transactionDate,
             amount: tx.amount,
             counterparty: tx.counterparty,
+            purpose: tx.purpose ?? null,
+            currency: tx.currency,
             deletedAt: null,
           },
         });
@@ -181,7 +185,7 @@ export async function importCsvHandler(
 
         // Find potential matches - exclude already matched invoices in this import
         const availableInvoices = invoicesForMatching.filter(
-          (inv) => !matchedInvoiceIds.has(inv.id)
+          (inv) => inv.total === tx.amount && !matchedInvoiceIds.has(inv.id)
         );
 
         const matchInput: { counterparty: string; amount: number; purpose?: string } = {
@@ -194,9 +198,12 @@ export async function importCsvHandler(
 
         const matches = ctx.bankingService.findMatches(matchInput, availableInvoices);
 
-        // Only auto-match if confidence is very high
+        // Suggest candidates. Only an explicit confirmation may settle an invoice.
         const bestMatch =
-          matches.length > 0 && matches[0].confidence >= CONFIDENCE_THRESHOLDS.AUTO_MATCH
+          tx.amount > 0 &&
+          tx.currency === 'EUR' &&
+          matches.length > 0 &&
+          matches[0].confidence >= CONFIDENCE_THRESHOLDS.AUTO_MATCH
             ? matches[0]
             : null;
 
@@ -207,37 +214,13 @@ export async function importCsvHandler(
           amount: tx.amount,
           currency: tx.currency,
           sourceFile: fileName,
-          reconciled: !!bestMatch,
+          reconciled: false,
         };
 
         if (tx.valueDate) txData.valueDate = tx.valueDate;
         if (tx.counterpartyIban) txData.counterpartyIban = tx.counterpartyIban;
         if (tx.purpose) txData.purpose = tx.purpose;
-        if (bestMatch) {
-          txData.matchedInvoiceId = bestMatch.invoiceId;
-          txData.matchConfidence = bestMatch.confidence;
-        }
-
-        // Use Prisma transaction to ensure consistency between transaction and invoice update
-        await ctx.prisma.$transaction(async (prisma) => {
-          // Create transaction record
-          await prisma.bankTransaction.create({ data: txData });
-
-          // Update invoice status if fully paid and not already paid
-          if (bestMatch && bestMatch.confidence >= CONFIDENCE_THRESHOLDS.AUTO_MATCH) {
-            // Re-check invoice status to prevent double payment
-            const invoice = await prisma.invoice.findUnique({
-              where: { id: bestMatch.invoiceId },
-            });
-
-            if (invoice && invoice.status !== 'PAID') {
-              await prisma.invoice.update({
-                where: { id: bestMatch.invoiceId },
-                data: { status: 'PAID', paidAt: tx.transactionDate },
-              });
-            }
-          }
-        });
+        await ctx.prisma.bankTransaction.create({ data: txData });
 
         imported++;
         if (bestMatch) {
@@ -334,7 +317,16 @@ export async function findMatchesHandler(
       matchInput.purpose = transaction.purpose;
     }
 
-    const matches = ctx.bankingService.findMatches(matchInput, invoicesForMatching);
+    if (
+      transaction.reconciled ||
+      transaction.amount <= 0 ||
+      (transaction.currency && transaction.currency !== 'EUR')
+    )
+      return success([]);
+    const matches = ctx.bankingService.findMatches(
+      matchInput,
+      invoicesForMatching.filter((i) => i.total === transaction.amount)
+    );
 
     // Enrich with invoice details - use safe lookup instead of non-null assertion
     const enrichedMatches = matches
@@ -399,13 +391,30 @@ export async function confirmMatchHandler(
         throw new Error('Rechnung nicht gefunden');
       }
 
-      if (invoice.status === 'PAID') {
-        throw new Error('Rechnung ist bereits bezahlt');
+      if (
+        transaction.reconciled ||
+        transaction.deletedAt ||
+        invoice.deletedAt ||
+        !['SENT', 'PENDING', 'OVERDUE'].includes(invoice.status) ||
+        transaction.amount <= 0 ||
+        transaction.amount !== invoice.total ||
+        (transaction.currency ?? 'EUR') !== 'EUR' ||
+        (invoice.currency ?? 'EUR') !== 'EUR'
+      ) {
+        throw new Error('Zuordnung nicht mehr möglich. Status, Betrag und Währung prüfen.');
       }
 
+      await initialize(prisma);
+      const doc = (await readDocs(prisma)).docs.find((d) => d.id === invoiceId);
+      if (doc) {
+        if (doc.paid || doc.state !== 'approved' || doc.credited || doc.payments?.length)
+          throw new Error('Restbetrag im Finanzbüro zuordnen.');
+        const paid = bookingDay(transaction.transactionDate);
+        await append(prisma, { ...doc, paid }, 'Zahlung zugeordnet', paid + ' · ' + transactionId);
+      }
       // Update transaction
       await prisma.bankTransaction.update({
-        where: { id: transactionId },
+        where: { id: transactionId, reconciled: false, deletedAt: null },
         data: {
           matchedInvoiceId: invoiceId,
           matchConfidence: confidence,
@@ -415,7 +424,7 @@ export async function confirmMatchHandler(
 
       // Mark invoice as paid
       await prisma.invoice.update({
-        where: { id: invoiceId },
+        where: { id: invoiceId, status: invoice.status, deletedAt: null },
         data: {
           status: 'PAID',
           paidAt: transaction.transactionDate,

@@ -6,6 +6,7 @@
  * @module pages/invoices/[id]
  */
 
+import { TaxLines } from '../../components/finance/Adjustments';
 import { EInvoiceExport } from '../../components/EInvoiceExport';
 import { lineAmount } from '@voiceinvoice/financial-engine';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -25,66 +26,11 @@ import { PDFExporter } from '../../lib/export/pdf-exporter';
 import { LOGO_STORAGE_KEY } from '../../components/LogoUpload';
 
 /**
- * Mock invoice data for demonstration.
- */
-const MOCK_INVOICES: Record<string, any> = {
-  'inv-1': {
-    id: 'inv-1',
-    invoiceNumber: 'RE-2025-001',
-    date: new Date('2025-01-20'),
-    dueDate: new Date('2025-02-20'),
-    netAmount: 1000,
-    taxRate: 19,
-    taxAmount: 190,
-    grossAmount: 1190,
-    currency: 'EUR',
-    status: 'PAID',
-    description: 'Beratungsleistungen',
-    customerId: 'c1',
-    customer: { name: 'Kunde A GmbH' },
-    createdAt: new Date('2025-01-20'),
-    updatedAt: new Date('2025-01-20'),
-  },
-  'inv-2': {
-    id: 'inv-2',
-    invoiceNumber: 'RE-2025-002',
-    date: new Date('2025-01-22'),
-    dueDate: new Date('2025-02-22'),
-    netAmount: 2000,
-    taxRate: 19,
-    taxAmount: 380,
-    grossAmount: 2380,
-    currency: 'EUR',
-    status: 'PENDING',
-    description: 'Softwareentwicklung',
-    customerId: 'c2',
-    customer: { name: 'Kunde B AG' },
-    createdAt: new Date('2025-01-22'),
-    updatedAt: new Date('2025-01-22'),
-  },
-  'inv-3': {
-    id: 'inv-3',
-    invoiceNumber: 'RE-2025-003',
-    date: new Date('2025-01-10'),
-    dueDate: new Date('2025-01-25'),
-    netAmount: 500,
-    taxRate: 19,
-    taxAmount: 95,
-    grossAmount: 595,
-    currency: 'EUR',
-    status: 'OVERDUE',
-    description: 'Wartung',
-    customerId: 'c1',
-    customer: { name: 'Kunde A GmbH' },
-    createdAt: new Date('2025-01-10'),
-    updatedAt: new Date('2025-01-10'),
-  },
-};
-
-/**
  * Status configuration for display.
  */
 const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
+  ENTWURF: { label: 'Entwurf', className: 'bg-gray-100 text-gray-600' },
+  SENT: { label: 'Versandt', className: 'bg-yellow-100 text-yellow-700' },
   DRAFT: {
     label: 'Entwurf',
     className: 'bg-gray-100 text-gray-600 border-gray-200',
@@ -174,6 +120,10 @@ export default function InvoiceDetailPage(): React.ReactElement {
               : new Date(data.invoice.date),
             netAmount: data.invoice.netAmount,
             taxRate: data.invoice.taxRate,
+            breakdown: data.invoice.breakdown,
+            lineRates: data.invoice.lineRates,
+            outstanding: data.invoice.outstanding,
+            awaitingAdvance: data.invoice.awaitingAdvance,
             taxAmount: data.invoice.taxAmount,
             grossAmount: data.invoice.grossAmount,
             currency: data.invoice.currency,
@@ -199,13 +149,6 @@ export default function InvoiceDetailPage(): React.ReactElement {
       } catch (err) {
         console.error('Failed to fetch invoice:', err);
         setError(err instanceof Error ? err.message : 'Rechnung nicht gefunden');
-
-        // Fallback to mock data
-        const foundInvoice = MOCK_INVOICES[id];
-        if (foundInvoice) {
-          setInvoice(foundInvoice);
-          setError(null);
-        }
       } finally {
         setIsLoading(false);
       }
@@ -225,7 +168,7 @@ export default function InvoiceDetailPage(): React.ReactElement {
    * Handle PDF export.
    */
   const handleExportPDF = useCallback(async () => {
-    if (!invoice) return;
+    if (!invoice || invoice.taxRate < 0 || invoice.awaitingAdvance) return;
     setIsExporting(true);
     setExportSuccess(false);
 
@@ -358,8 +301,12 @@ Mit freundlichen Grüßen`;
   const handleDelete = useCallback(async () => {
     if (!invoice) return;
 
-    // Simulate deletion
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    const result = await fetch('/api/invoices/' + invoice.id, { method: 'DELETE' });
+    if (!result.ok) {
+      setShowDeleteConfirm(false);
+      setError('Nur offene Entwürfe können gelöscht werden.');
+      return;
+    }
     router.push('/invoices');
   }, [invoice, router]);
 
@@ -395,7 +342,7 @@ Mit freundlichen Grüßen`;
 
     const text = `Rechnung ${invoice.invoiceNumber} für ${invoice.customer?.name || 'Unbekannt'} vom ${formatDate(invoice.date)}.
                   ${itemsText}
-                  Gesamtbetrag: ${formatCurrency(invoice.grossAmount)} inklusive ${invoice.taxRate} Prozent Mehrwertsteuer.
+                  Gesamtbetrag: ${formatCurrency(invoice.grossAmount)} inklusive ${invoice.taxRate < 0 ? 'anteiliger' : invoice.taxRate + ' Prozent'} Mehrwertsteuer.
                   Status: ${STATUS_CONFIG[invoice.status]?.label || invoice.status}.`;
 
     speak(text);
@@ -439,6 +386,7 @@ Mit freundlichen Grüßen`;
     );
   }
 
+  const editable = ['DRAFT', 'ENTWURF'].includes(invoice.status);
   const statusConfig = STATUS_CONFIG[invoice.status] || STATUS_CONFIG.DRAFT;
 
   return (
@@ -505,7 +453,7 @@ Mit freundlichen Grüßen`;
           <button
             type="button"
             onClick={handleExportPDF}
-            disabled={isExporting}
+            disabled={isExporting || invoice.taxRate < 0 || invoice.awaitingAdvance}
             className="px-6 py-3 rounded-xl bg-card border border-border text-foreground font-bold hover:bg-muted transition-all flex items-center gap-2"
           >
             {isExporting ? (
@@ -515,14 +463,16 @@ Mit freundlichen Grüßen`;
             )}
             PDF
           </button>
-          <button
-            type="button"
-            onClick={handleEdit}
-            className="px-6 py-3 rounded-xl bg-card border border-border text-foreground font-bold hover:bg-muted transition-all flex items-center gap-2"
-          >
-            <Edit size={18} />
-            Bearbeiten
-          </button>
+          {editable && (
+            <button
+              type="button"
+              onClick={handleEdit}
+              className="px-6 py-3 rounded-xl bg-card border border-border text-foreground font-bold hover:bg-muted transition-all flex items-center gap-2"
+            >
+              <Edit size={18} />
+              Bearbeiten
+            </button>
+          )}
           <button
             type="button"
             onClick={handleRead}
@@ -531,18 +481,34 @@ Mit freundlichen Grüßen`;
             <Volume2 size={18} />
             {speaking ? 'Stop' : 'Vorlesen'}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowDeleteConfirm(true)}
-            className="px-6 py-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive font-bold hover:bg-destructive/20 transition-all flex items-center gap-2"
-          >
-            <Trash2 size={18} />
-            Löschen
-          </button>
+          {editable && (
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(true)}
+              className="px-6 py-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive font-bold hover:bg-destructive/20 transition-all flex items-center gap-2"
+            >
+              <Trash2 size={18} />
+              Löschen
+            </button>
+          )}
         </div>
       </div>
 
-      {invoice.items && <EInvoiceExport key={invoice.id} invoice={invoice} />}
+      <button
+        className="rounded-xl bg-primary text-primary-foreground px-4 py-3 font-semibold"
+        onClick={() => void router.push('/finance?invoice=' + invoice.id)}
+      >
+        {editable ? 'Zur Freigabe' : 'Buchung und Verlauf'}
+      </button>
+      {invoice.taxRate < 0 && (
+        <p>Bei gemischten Steuersätzen das strukturierte ZUGFeRD-PDF für 7 und 19 % verwenden.</p>
+      )}
+      {invoice.awaitingAdvance && (
+        <p>Die Schlussrechnung ist erst nach vollständiger Zahlung des Abschlags verfügbar.</p>
+      )}
+      {invoice.items && !invoice.awaitingAdvance && (
+        <EInvoiceExport key={invoice.id} invoice={invoice} />
+      )}
       {/* Invoice Card */}
       <div className="bg-white dark:bg-gray-900 rounded-3xl border border-border/50 shadow-2xl overflow-hidden">
         {/* Header */}
@@ -588,7 +554,9 @@ Mit freundlichen Grüßen`;
               <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-2">
                 Steuersatz
               </p>
-              <p className="text-lg font-bold text-foreground">{invoice.taxRate}%</p>
+              <p className="text-lg font-bold text-foreground">
+                {invoice.taxRate < 0 ? 'Gemischt' : invoice.taxRate + '%'}
+              </p>
             </div>
           </div>
 
@@ -618,7 +586,10 @@ Mit freundlichen Grüßen`;
                 <tbody>
                   {invoice.items.map((item: any, idx: number) => (
                     <tr key={item.id || idx} className="border-b border-border/50">
-                      <td className="py-4 font-medium text-foreground">{item.description}</td>
+                      <td className="py-4 font-medium text-foreground">
+                        {item.description}{' '}
+                        {invoice.breakdown && ' · ' + invoice.lineRates[idx] + ' %'}
+                      </td>
                       <td className="py-4 text-right text-muted-foreground">{item.quantity}</td>
                       <td className="py-4 text-right font-mono text-muted-foreground">
                         {formatCurrency(item.unitPrice)}
@@ -633,6 +604,10 @@ Mit freundlichen Grüßen`;
             </div>
           )}
 
+          {invoice.breakdown && <TaxLines groups={invoice.breakdown} />}
+          {invoice.outstanding !== undefined && invoice.outstanding < invoice.grossAmount && (
+            <p className="font-semibold">Restbetrag {formatCurrency(invoice.outstanding)}</p>
+          )}
           {/* Amounts */}
           <div className="border-t-4 border-double border-border pt-8 space-y-4">
             <div className="flex justify-between items-center text-lg">
@@ -642,7 +617,9 @@ Mit freundlichen Grüßen`;
               </span>
             </div>
             <div className="flex justify-between items-center text-lg">
-              <span className="text-muted-foreground">Mehrwertsteuer ({invoice.taxRate}%)</span>
+              <span className="text-muted-foreground">
+                Mehrwertsteuer ({invoice.taxRate < 0 ? 'Gemischt' : invoice.taxRate + '%'})
+              </span>
               <span className="font-mono font-bold text-foreground">
                 {formatCurrency(invoice.taxAmount)}
               </span>

@@ -133,3 +133,4 @@ export function priceInvoice<T extends { quantity: number; unitPrice: number }>(
 export function lineAmount(quantity: number, unitPrice: number): number {
   return priceInvoice([{ quantity, unitPrice }], 0).subtotal;
 }
+export { businessReport, forecastInput, type BusinessReport } from './business.js';

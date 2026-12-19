@@ -69,7 +69,7 @@ afterAll(async () => {
 
 it('lists only authorized tools and never offers finalization', async () => {
   const tools = await client.listTools();
-  expect(tools.tools).toHaveLength(6);
+  expect(tools.tools).toHaveLength(8);
   expect(tools.tools.map((tool) => tool.name)).not.toContain('invoice_finalize');
   expect(
     tools.tools.find((t) => t.name === 'invoice_create_draft')?.annotations?.readOnlyHint
@@ -82,6 +82,7 @@ it('lists only authorized tools and never offers finalization', async () => {
   expect((await limited.callTool({ name: 'invoice_create_draft', arguments: draft })).isError).toBe(
     true
   );
+  expect((await limited.callTool({ name: 'finance_briefing', arguments: {} })).isError).toBe(true);
   await limited.close();
 });
 
@@ -189,4 +190,53 @@ it('enforces another connection’s decisions on a live session, bound to the ex
     await desktop.update({ type: 'stop', enabled: false });
     await desktop.update({ type: 'review', enabled: false });
   }
+});
+
+it('returns only verified profile aggregates and honors independent summary controls', async () => {
+  const { createHash } = await import('node:crypto');
+  const doc = {
+    id: 'sensitive',
+    direction: 'out',
+    paid: '',
+    reversed: '',
+    state: 'approved',
+    fields: {
+      party: 'Testfalter GmbH',
+      account: '8400',
+      net: 100,
+      tax: 19,
+      gross: 119,
+      issue: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()),
+      due: '2026-03-30',
+    },
+  };
+  const payload = JSON.stringify({ doc });
+  const digest = createHash('sha256').update(payload).digest('hex');
+  await db.financeLog.create({ data: { payload, digest } });
+  await db.financeOption.createMany({
+    data: [
+      { id: 'head', value: digest },
+      { id: 'contract:demo', value: JSON.stringify({ active: true, end: '', notice: 0 }) },
+    ],
+  });
+  const result = await call('finance_briefing', {});
+  expect(result.structuredContent).toMatchObject({
+    currency: 'EUR',
+    tax: { sales: '100.00', vat: '19.00' },
+  });
+  expect(JSON.stringify(result)).not.toMatch(/sensitive|Testfalter|demo-1/);
+  const tax = 'finance_tax_forecast';
+  expect((await call(tax, { period: 'year', reservePercent: 20 })).structuredContent).toMatchObject(
+    { reserve: '39.00' }
+  );
+  expect((await call(tax, { path: 'other' })).isError).toBe(true);
+  const block = { type: 'block', actor: 'fixture', scope: 'finance:summary' } as const;
+  await profile.control.update({ ...block, enabled: true });
+  expect((await call(tax, {})).isError).toBe(true);
+  expect((await client.listTools()).tools.some((t) => t.name === tax)).toBe(false);
+  await profile.control.update({ ...block, enabled: false });
+  await db.financeOption.delete({ where: { id: 'head' } });
+  expect((await call(tax, {})).isError).toBe(true);
+  await db.financeLog.updateMany({ data: { payload: '{}' } });
+  expect((await call(tax, {})).isError).toBe(true);
 });

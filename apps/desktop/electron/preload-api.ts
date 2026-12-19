@@ -8,6 +8,8 @@
  * @module electron/preload-api
  */
 
+import type { ProfileCommand, ProfileResult } from './lib/profiles';
+
 /**
  * Type for the IPC invoker function.
  *
@@ -128,6 +130,7 @@ export interface SyncApi {
  * via contextBridge.
  */
 export interface PreloadApi {
+  profiles: (command: ProfileCommand) => Promise<ProfileResult>;
   invoice: InvoiceApi;
   customer: CustomerApi;
   settings: SettingsApi;
@@ -160,6 +163,8 @@ export interface PreloadApi {
  */
 export function createPreloadApi(invoke: IpcInvoker): PreloadApi {
   return {
+    profiles: (command: ProfileCommand) =>
+      invoke('profiles:manage', command) as Promise<ProfileResult>,
     invoice: {
       create: (data: unknown) => invoke('invoice:create', data),
       getAll: () => invoke('invoice:getAll'),

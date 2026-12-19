@@ -52,7 +52,7 @@ def exercise(page, audio):
     page.get_by_role("button", name="Rechnung erstellen", exact=True).click()
     expect(total).to_have_text("160,00 €")
     with page.expect_response("**/api/invoices/save") as saved:
-        page.get_by_role("button", name="Dokument Finalisieren").click()
+        page.get_by_role("button", name="Entwurf speichern").click()
     assert saved.value.status == 200 and saved.value.json()["success"]
 
 

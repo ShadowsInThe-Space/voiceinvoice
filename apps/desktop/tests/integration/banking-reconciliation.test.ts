@@ -130,7 +130,17 @@ function context() {
   const prisma = {
     invoice,
     bankTransaction,
-    $transaction: vi.fn(async (run) => run({ invoice, bankTransaction })),
+    $transaction: vi.fn(async (run) =>
+      run({
+        invoice,
+        bankTransaction,
+        $executeRaw: vi.fn(),
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ value: '' }]),
+      })
+    ),
   };
   return {
     ctx: { prisma, bankingService } as unknown as handlers.BankingIpcContext,
@@ -150,7 +160,7 @@ it('matches only once per import and distinguishes duplicates from failed rows',
   const result = await handlers.importCsvHandler(ctx, path);
   expect(result.data).toMatchObject({ imported: 2, matched: 1, duplicates: 1 });
   expect(result.data?.errors).toHaveLength(2);
-  expect(invoice.update).toHaveBeenCalledOnce();
+  expect(invoice.update).not.toHaveBeenCalled();
   expect((await handlers.importCsvHandler(ctx, '')).success).toBe(false);
 });
 it('confirms an unpaid invoice once and refuses missing records or a second payment', async () => {
@@ -176,3 +186,25 @@ it('confirms an unpaid invoice once and refuses missing records or a second paym
     expect((await read(ctx)).success).toBe(false);
   }
 });
+
+it('requires confirmation even for a uniquely matched payment', async () => {
+  const { ctx, invoice, bankTransaction } = context();
+  await handlers.importCsvHandler(ctx, csv(headers + '\n' + row));
+  expect(invoice.update).not.toHaveBeenCalled();
+  expect(bankTransaction.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({ reconciled: false }),
+  });
+});
+it.each([{ amount: -100 }, { amount: 99 }, { currency: 'USD' }, { reconciled: true }])(
+  'cannot settle an outbound invoice from %o',
+  async (change) => {
+    const { ctx, bankTransaction, invoice } = context();
+    bankTransaction.findUnique.mockResolvedValueOnce({
+      amount: 100,
+      transactionDate: new Date(),
+      ...change,
+    });
+    expect((await handlers.confirmMatchHandler(ctx, 'a', 'a', 1)).success).toBe(false);
+    expect(invoice.update).not.toHaveBeenCalled();
+  }
+);
